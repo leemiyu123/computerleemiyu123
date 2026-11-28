@@ -1,0 +1,490 @@
+﻿<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>레트로텔 (RetroTEL) - 추억의 컴퓨터 아카라이브</title>
+<style>
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+
+  body {
+    background-color: #0000AA;
+    color: #FFFFFF;
+    font-family: 'GulimChe', 'DotumChe', 'Consolas', 'Courier New', monospace;
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    overflow: hidden;
+    position: relative;
+    font-size: 16px;
+    line-height: 1.5;
+  }
+
+  /* CRT 모니터 주사선 효과 */
+  body::after {
+    content: "";
+    position: absolute;
+    top: 0; left: 0; width: 100%; height: 100%;
+    background: linear-gradient(rgba(18, 16, 16, 0) 50%, rgba(0, 0, 0, 0.22) 50%);
+    background-size: 100% 4px;
+    pointer-events: none;
+    z-index: 10;
+  }
+
+  /* 상단 상태바 */
+  .top-bar {
+    background-color: #AAAAAA;
+    color: #0000AA;
+    padding: 6px 16px;
+    font-weight: bold;
+    display: flex;
+    justify-content: space-between;
+    z-index: 2;
+  }
+
+  /* 첫 화면 (초기화 화면) */
+  #intro-screen {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    text-align: center;
+    padding: 20px;
+    cursor: pointer;
+  }
+
+  .retro-box {
+    border: 4px double #FFFFFF;
+    padding: 40px 60px;
+    background-color: #000088;
+    box-shadow: 10px 10px 0px #000044;
+    max-width: 90%;
+  }
+
+  .sub-logo {
+    color: #55FFFF;
+    font-size: 1.15rem;
+    margin-bottom: 15px;
+    letter-spacing: 2px;
+    font-weight: bold;
+  }
+
+  .main-title {
+    font-size: 2.5rem;
+    color: #FFFFFF;
+    letter-spacing: 3px;
+    text-shadow: 3px 3px 0px #000000;
+    margin: 20px 0;
+  }
+
+  .divider {
+    color: #AAAAAA;
+    margin: 18px 0;
+  }
+
+  .prompt-blink {
+    font-size: 1.2rem;
+    color: #FFFF55;
+    margin-top: 25px;
+  }
+
+  .cursor {
+    display: inline-block;
+    width: 11px;
+    height: 1.15rem;
+    background-color: #FFFFFF;
+    vertical-align: middle;
+    animation: blink 1s step-end infinite;
+  }
+
+  @keyframes blink {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0; }
+  }
+
+  /* 메인 터미널 화면 (접속 후) */
+  #terminal-screen {
+    display: none;
+    flex: 1;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: 15px 25px;
+    overflow-y: auto;
+  }
+
+  .screen-header {
+    border-bottom: 2px solid #FFFFFF;
+    padding-bottom: 8px;
+    margin-bottom: 15px;
+    display: flex;
+    justify-content: space-between;
+    color: #55FFFF;
+    font-weight: bold;
+  }
+
+  .content-area {
+    flex: 1;
+    white-space: pre-wrap;
+    overflow-y: auto;
+  }
+
+  .highlight-yellow { color: #FFFF55; }
+  .highlight-cyan { color: #55FFFF; }
+  .highlight-gray { color: #AAAAAA; }
+  .menu-item { cursor: pointer; }
+  .menu-item:hover { background-color: #AAAAAA; color: #0000AA; }
+
+  /* 명령어 입력 영역 */
+  .command-area {
+    border-top: 1px dashed #AAAAAA;
+    padding-top: 10px;
+    margin-top: 10px;
+  }
+
+  .system-msg {
+    color: #FFFF55;
+    min-height: 24px;
+    margin-bottom: 5px;
+  }
+
+  .input-line {
+    display: flex;
+    align-items: center;
+    font-size: 1.1rem;
+  }
+
+  .input-line label {
+    color: #55FFFF;
+    font-weight: bold;
+    margin-right: 8px;
+  }
+
+  #cmd-input {
+    background: transparent;
+    border: none;
+    color: #FFFFFF;
+    font-family: inherit;
+    font-size: 1.1rem;
+    outline: none;
+    flex: 1;
+    caret-color: #FFFFFF;
+  }
+
+  /* 하단 기능키 안내바 */
+  .bottom-bar {
+    border-top: 2px solid #FFFFFF;
+    padding: 8px 16px;
+    display: flex;
+    justify-content: space-between;
+    background-color: #000088;
+    z-index: 2;
+  }
+
+  @media (max-width: 600px) {
+    .retro-box { padding: 25px 20px; }
+    .main-title { font-size: 1.6rem; }
+    #terminal-screen { padding: 10px 15px; }
+  }
+</style>
+</head>
+<body>
+
+  <!-- 상단 상태바 -->
+  <div class="top-bar">
+    <span>[ 가상PC통신 RetroTEL ]</span>
+    <span id="conn-status">대기중 (14,400 bps)</span>
+  </div>
+
+  <!-- 1. 첫 화면 -->
+  <div id="intro-screen" onclick="enterService()">
+    <div class="retro-box">
+      <div class="sub-logo">★ WELCOME TO RETRO COMPUTING ★</div>
+      <div class="divider">========================================</div>
+      <h1 class="main-title">추억의 컴퓨터 아카라이브</h1>
+      <div class="divider">========================================</div>
+      <p class="prompt-blink">접속하시려면 [ENTER] 키 또는 화면을 클릭하세요 <span class="cursor"></span></p>
+    </div>
+  </div>
+
+  <!-- 2. 접속 후 터미널 화면 -->
+  <div id="terminal-screen" onclick="focusInput()">
+    <div>
+      <div class="screen-header">
+        <span id="board-title">초기화면 (TOP)</span>
+        <span id="page-info">PAGE 1/1</span>
+      </div>
+      <div id="content-area" class="content-area"></div>
+    </div>
+
+    <div class="command-area">
+      <div id="system-msg" class="system-msg">명령어를 입력하세요. (도움말: h / 초기화면: t / 이전: p)</div>
+      <div class="input-line">
+        <label for="cmd-input">선택 &gt;&gt;</label>
+        <input type="text" id="cmd-input" autocomplete="off" autofocus>
+      </div>
+    </div>
+  </div>
+
+  <!-- 하단 기능키 안내 -->
+  <div class="bottom-bar">
+    <span>[t]초기화면  [p]이전  [ls]목록  [h]도움말  [z]종료</span>
+    <span>ID : GUEST</span>
+  </div>
+
+<script>
+  let isConnected = false;
+  let currentView = 'top'; // 'top', 'board', 'post', 'help'
+  let currentBoardId = null;
+  let historyStack = [];
+
+  // 가상 데이터 (추억의 컴퓨터 아카라이브 게시판 및 글)
+  const boards = {
+    '1': {
+      code: 'notice',
+      name: '공지사항 및 이용안내',
+      posts: [
+        { id: 1, title: '추억의 컴퓨터 아카라이브 개설을 환영합니다.', author: '시삽', date: '96/05/12', content: '반갑습니다, 회원 여러분!\n\n이곳은 8비트, 16비트, 32비트 고전 컴퓨터와\nMS-DOS 시절의 추억을 나누는 공간입니다.\n\n예의를 지켜 즐거운 통신 생활 되시길 바랍니다.' },
+        { id: 2, title: '통신 에뮬레이터 최적 설정 안내 (VT100)', author: '시삽', date: '96/05/14', content: '화면이 깨져 보일 경우 터미널 설정을\n[VT100] 또는 [ANSI] 모드로 변경해 주십시오.\n\n전송 속도는 14,400bps 이상을 권장합니다.' }
+      ]
+    },
+    '2': {
+      code: 'dos',
+      name: 'MS-DOS / 고전 OS 자료실',
+      posts: [
+        { id: 1, title: 'CONFIG.SYS 메모리 확보 비법 (610KB 이상)', author: '도스마스터', date: '96/06/01', content: '고전 게임을 실행하려면 기본 메모리가 부족합니다.\n\nDEVICE=C:\\DOS\\HIMEM.SYS\nDEVICE=C:\\DOS\\EMM386.EXE NOEMS\nDOS=HIGH,UMB\n\n위 설정을 추가하면 쾌적하게 실행됩니다.' },
+        { id: 2, title: 'Mdir 3.10 단축키 모음집', author: '파일관리자', date: '96/06/03', content: '도스 시절 필수 유틸리티 Mdir 주요 단축키입니다.\n\n[F2] 압축풀기  [F3] 보기  [F4] 편집\n[F5] 복사      [F6] 이동  [F8] 삭제' }
+      ]
+    },
+    '3': {
+      code: 'hw',
+      name: '올드 하드웨어 / 사운드카드',
+      posts: [
+        { id: 1, title: '사운드 블라스터 16 IRQ 충돌 해결기', author: '옥소리팬', date: '96/06/10', content: 'SET BLASTER=A220 I5 D1 H5 P330 T6\n\nAUTOEXEC.BAT에 위 환경변수를 정확히 입력해야\n게임에서 효과음과 배경음이 정상 출력됩니다.' },
+        { id: 2, title: '386DX-40에서 486DX2-66 업그레이드 후기', author: '조립왕', date: '96/06/15', content: '코프로세서가 내장되어 연산 속도가 엄청나네요.\n부팅 속도부터 체감이 확 다릅니다!' }
+      ]
+    },
+    '4': {
+      code: 'free',
+      name: '자유게시판 (방명록)',
+      posts: [
+        { id: 1, title: '모뎀 전화비 폭탄 맞았습니다 ㅠㅠ', author: '밤샘통신', date: '96/06/20', content: '어젯밤 자료실에서 파일 받다가 잠들어서\n아침까지 연결되어 있었네요... 부모님께 혼날 일만 남았습니다.' },
+        { id: 2, title: '안녕하세요! 오늘 처음 가입했습니다.', author: '파란하늘', date: '96/06/21', content: '파란 화면을 보니 옛날 생각이 새록새록 나네요.\n앞으로 자주 들르겠습니다!' }
+      ]
+    }
+  };
+
+  const introScreen = document.getElementById('intro-screen');
+  const terminalScreen = document.getElementById('terminal-screen');
+  const contentArea = document.getElementById('content-area');
+  const boardTitle = document.getElementById('board-title');
+  const cmdInput = document.getElementById('cmd-input');
+  const systemMsg = document.getElementById('system-msg');
+  const connStatus = document.getElementById('conn-status');
+
+  // 초기 화면에서 Enter 키 감지
+  document.addEventListener('keydown', function(e) {
+    if (!isConnected && e.key === 'Enter') {
+      enterService();
+    }
+  });
+
+  // 서비스 접속 실행
+  function enterService() {
+    isConnected = true;
+    introScreen.style.display = 'none';
+    terminalScreen.style.display = 'flex';
+    connStatus.textContent = '접속중 (14,400 bps / VT100)';
+    renderTopMenu(false);
+    focusInput();
+  }
+
+  function focusInput() {
+    cmdInput.focus();
+  }
+
+  // 명령어 입력 처리
+  cmdInput.addEventListener('keydown', function(e) {
+    if (e.key === 'Enter') {
+      const rawCmd = cmdInput.value.trim().toLowerCase();
+      cmdInput.value = '';
+      processCommand(rawCmd);
+    }
+  });
+
+  function setMsg(msg) {
+    systemMsg.textContent = msg;
+  }
+
+  // 명령어 파싱 및 실행
+  function processCommand(cmd) {
+    if (!cmd) return;
+
+    // 1. 공통 명령어
+    if (cmd === 't' || cmd === 'top' || cmd === 'main') {
+      renderTopMenu(true);
+      setMsg('초기화면으로 이동했습니다.');
+      return;
+    }
+
+    if (cmd === 'p' || cmd === 'prev' || cmd === 'b') {
+      goBack();
+      return;
+    }
+
+    if (cmd === 'h' || cmd === 'help' || cmd === '?') {
+      renderHelp();
+      return;
+    }
+
+    if (cmd === 'z' || cmd === 'exit' || cmd === 'quit' || cmd === 'bye') {
+      logout();
+      return;
+    }
+
+    if (cmd === 'ls' || cmd === 'dir' || cmd === 'l') {
+      if (currentView === 'top') renderTopMenu(false);
+      else if (currentView === 'board' || currentView === 'post') renderBoard(currentBoardId, false);
+      setMsg('목록을 다시 출력했습니다.');
+      return;
+    }
+
+    // 2. go 명령어 처리 (예: go 1, go dos, go free 등)
+    if (cmd.startsWith('go ')) {
+      const target = cmd.replace('go ', '').trim();
+      const foundId = findBoardId(target);
+      if (foundId) {
+        renderBoard(foundId, true);
+        setMsg(`[${boards[foundId].name}] 게시판으로 이동했습니다.`);
+      } else {
+        setMsg(`오류: '${target}' 게시판을 찾을 수 없습니다.`);
+      }
+      return;
+    }
+
+    // 3. 숫자 입력 처리 (메뉴 선택 또는 게시글 읽기)
+    if (/^\d+$/.test(cmd)) {
+      if (currentView === 'top') {
+        if (boards[cmd]) {
+          renderBoard(cmd, true);
+          setMsg(`[${boards[cmd].name}] 게시판에 입장했습니다.`);
+        } else {
+          setMsg('존재하지 않는 메뉴 번호입니다.');
+        }
+      } else if (currentView === 'board') {
+        const board = boards[currentBoardId];
+const post = board.posts.find(p => p.id === parseInt(cmd));
+if (post) {
+renderPost(post, true);
+setMsg(${post.id}번 게시물을 열람합니다.);
+} else {
+setMsg('존재하지 않는 게시물 번호입니다.');
+}
+} else {
+setMsg('현재 화면에서는 번호 선택을 사용할 수 없습니다. [p]를 눌러 목록으로 가세요.');
+}
+return;
+}
+// 초기화면에서 게시판 영문 코드만 바로 입력한 경우
+const directBoardId = findBoardId(cmd);
+if (directBoardId) {
+renderBoard(directBoardId, true);
+setMsg([${boards[directBoardId].name}] 게시판으로 이동했습니다.);
+return;
+}
+setMsg(알 수 없는 명령어입니다: '${cmd}' (도움말은 h 입력));
+}
+function findBoardId(query) {
+if (boards[query]) return query;
+for (const [id, b] of Object.entries(boards)) {
+if (b.code === query) return id;
+}
+return null;
+}
+// 화면 렌더링 함수들
+function renderTopMenu(saveHistory) {
+if (saveHistory) pushHistory();
+currentView = 'top';
+currentBoardId = null;
+boardTitle.textContent = '추억의 컴퓨터 아카라이브 - 초기화면 (TOP)';
+let html = <span class="highlight-yellow">====================================================================</span>\n;
+html +=   번호   명령어        게시판 이름\n;
+html += <span class="highlight-yellow">====================================================================</span>\n;
+for (const [id, b] of Object.entries(boards)) {
+html += <div class="menu-item" onclick="processCommand('${id}')">   [${id}]   go ${b.code.padEnd(8, ' ')}   ${b.name}</div>;
+}
+html += <span class="highlight-yellow">====================================================================</span>\n;
+html += \n<span class="highlight-cyan">★ 안내:</span> 번호(1~4)를 입력하거나 <span class="highlight-yellow">go dos</span> 처럼 명령어를 입력하세요.\n;
+contentArea.innerHTML = html;
+}
+function renderBoard(boardId, saveHistory) {
+if (saveHistory) pushHistory();
+currentView = 'board';
+currentBoardId = boardId;
+const board = boards[boardId];
+boardTitle.textContent = ${board.name} (go ${board.code});
+let html = <span class="highlight-cyan">====================================================================</span>\n;
+html +=   번호   제목                                      작성자      날짜\n;
+html += <span class="highlight-cyan">====================================================================</span>\n;
+board.posts.forEach(p => {
+const titlePad = p.title.length > 22 ? p.title.substring(0, 22) + '..' : p.title;
+html += <div class="menu-item" onclick="processCommand('${p.id}')">   ${String(p.id).padStart(2, '0')}    ${titlePad.padEnd(26, ' ')}  ${p.author.padEnd(8, ' ')}  ${p.date}</div>;
+});
+html += <span class="highlight-cyan">====================================================================</span>\n;
+html += \n<span class="highlight-gray">※ 읽을 글 번호를 입력하거나, 이전 화면[p], 초기화면[t]을 입력하세요.</span>;
+contentArea.innerHTML = html;
+}
+function renderPost(post, saveHistory) {
+if (saveHistory) pushHistory();
+currentView = 'post';
+const board = boards[currentBoardId];
+boardTitle.textContent = ${board.name} > 게시물 보기;
+let html = <span class="highlight-yellow">--------------------------------------------------------------------</span>\n;
+html +=  제  목 : <span class="highlight-cyan">${post.title}</span>\n;
+html +=  작성자 : ${post.author}          작성일 : ${post.date}\n;
+html += <span class="highlight-yellow">--------------------------------------------------------------------</span>\n\n;
+html += ${post.content}\n\n;
+html += <span class="highlight-yellow">--------------------------------------------------------------------</span>\n;
+html += <span class="highlight-gray">※ 목록으로 돌아가려면 [p] 또는 [ls]를 입력하세요.</span>;
+contentArea.innerHTML = html;
+}
+function renderHelp() {
+pushHistory();
+currentView = 'help';
+boardTitle.textContent = '명령어 도움말 (HELP)';
+let html = <span class="highlight-cyan">[ 기본 통신 명령어 안내 ]</span>\n\n;
+html +=   * <span class="highlight-yellow">번호 입력</span>   : 해당 번호의 메뉴 선택 또는 게시물 열람\n;
+html +=   * <span class="highlight-yellow">go [코드]</span>   : 특정 게시판으로 바로 이동 (예: go dos, go free)\n;
+html +=   * <span class="highlight-yellow">ls</span>          : 현재 게시판의 목록 다시 보기\n;
+html +=   * <span class="highlight-yellow">p</span>           : 이전 화면으로 돌아가기\n;
+html +=   * <span class="highlight-yellow">t</span>           : 가장 처음 메뉴 화면(TOP)으로 이동\n;
+html +=   * <span class="highlight-yellow">z</span>           : 통신 접속 종료 (초기 대기화면으로 이동)\n\n;
+html += <span class="highlight-gray">※ 이전 화면으로 돌아가려면 [p]를 입력하세요.</span>;
+contentArea.innerHTML = html;
+setMsg('도움말을 출력했습니다.');
+}
+function pushHistory() {
+historyStack.push({ view: currentView, boardId: currentBoardId });
+}
+function goBack() {
+if (historyStack.length === 0) {
+setMsg('더 이상 이전 화면이 없습니다.');
+return;
+}
+const prev = historyStack.pop();
+if (prev.view === 'top') renderTopMenu(false);
+else if (prev.view === 'board') renderBoard(prev.boardId, false);
+setMsg('이전 화면으로 돌아갔습니다.');
+}
+function logout() {
+isConnected = false;
+historyStack = [];
+terminalScreen.style.display = 'none';
+introScreen.style.display = 'flex';
+connStatus.textContent = '접속 종료됨 (NO CARRIER)';
+}
