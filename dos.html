@@ -818,6 +818,7 @@
   }
   .setup-win {
     width: 420px;
+    max-width: 96%;
     background-color: #c8c8c8;
     border: 2px solid #000;
     box-shadow: 6px 6px 0 #000, inset 1px 1px 0 #fff, inset -1px -1px 0 #777;
@@ -2846,6 +2847,7 @@
     dosView.style.display = 'none';
     xdirView.style.display = 'none';
     qyverdanView.style.display = 'flex';
+    fitQyverdanView();
 
     qyverdanLogs.innerHTML = '';
     appendQyverdanHint();
@@ -2992,6 +2994,43 @@
     appendQyverdanLog('환경설정 저장: MODEM_PORT=COM' + n + (busy ? ' (다음 접속부터 적용)' : ' (NEX.CFG 갱신)'));
   }
 
+  // ---- 통신 화면 폭 맞춤 (모바일 등 좁은 화면에서 오른쪽이 잘리는 문제 방지) ----
+  // 상태바·호스트 접속 화면은 고정 폭(칸 단위) 레이아웃이라, 화면보다 넓으면 그 비율만큼 축소(zoom)
+  function fitHostView(W) {
+    if (!hostBody || !hostFoot) return;
+    const z = Math.min(1, W / 596);                // 박스 576px + 좌우 여백 8px×2 + 여유
+    if (z < 1) {
+      hostBody.style.zoom = z;
+      hostBody.style.padding = '8px 8px 0';
+      hostFoot.style.zoom = z;
+      hostFoot.style.height = (24 / z) + 'px';     // 줄여도 안내 바 높이는 24px 유지
+    } else {
+      hostBody.style.zoom = '';
+      hostBody.style.padding = '';
+      hostFoot.style.zoom = '';
+      hostFoot.style.height = '';
+    }
+  }
+
+  function fitQyverdanView() {
+    const W = qyverdanView.clientWidth;
+    if (!W) return;                                // 숨겨진 상태에서는 측정 불가
+    const bar = qyverdanView.querySelector('.qyverdan-status-bar');
+    if (bar) {
+      bar.style.zoom = '';
+      bar.style.height = '';
+      const need = bar.scrollWidth;                // 축소 전 실제 필요한 폭
+      if (need > W) {
+        const z = W / need;
+        bar.style.zoom = z;
+        bar.style.height = (24 / z) + 'px';
+      }
+    }
+    fitHostView(W);
+  }
+  window.addEventListener('resize', fitQyverdanView);
+  window.addEventListener('orientationchange', () => setTimeout(fitQyverdanView, 100));
+
   // ---- 호스트 로그인 화면 ----
   // 접속 흐름: 로그인(ID) → 비밀번호(손님은 Enter) → 통신 예절 안내([Enter]) → 초기화면(TOP, 번호/GO 명령) → computer.html
   let hostBody = null, hostFoot = null, hostPromptRow = null;
@@ -3071,6 +3110,7 @@
     hostFoot.className = 'host-foot';
     hostFoot.innerHTML = footHtml;           // 고정 문자열만 사용
     hostView.append(hostBody, hostFoot);
+    fitQyverdanView();
     hostTypedEl = null;
     hostCursorEl = null;
     hostPromptRow = null;
