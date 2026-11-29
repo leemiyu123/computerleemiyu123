@@ -1374,7 +1374,10 @@
   let isDosErrorOpen = false;
   let dosErrorTimer = null;
   let isFloppyPrompt = false, floppyBusy = false, floppyDrive = 'A';
-  dosErrorEl.addEventListener('click', () => { if (isDosErrorOpen && !isFloppyPrompt && !isQyverdanFixPrompt) closeModal(); });
+  dosErrorEl.addEventListener('click', () => {
+    if (isQyverdanFixPrompt) { hiddenInput.focus(); return; }   // 모바일: 탭하면 키보드 표시
+    if (isDosErrorOpen && !isFloppyPrompt) closeModal();
+  });
 
   // 모뎀 / 로그인 상태
   const MODEM_REAL_PORT = 4;                 // 실제 모뎀이 연결된 포트(COM4)
@@ -2815,6 +2818,8 @@
     };
     isQyverdanFixPrompt = true;
     qyverdanFixReady = false;
+    hiddenInput.value = '';
+    hiddenInput.focus();
     add('C:\\QYVERDAN>QYVERDAN.EXE');
     dosErrorTimer = setTimeout(() => {
       dosErrorTimer = null;
@@ -3685,7 +3690,7 @@
     if (isBooting) return;
     if (isQyverdanOpen) {
       qyverdanHiddenInput.focus();
-    } else if (!isXdirOpen) {
+    } else if (!isXdirOpen || isQyverdanFixPrompt) {
       hiddenInput.focus();
     }
   });
@@ -3752,7 +3757,32 @@
   });
 
   hiddenInput.addEventListener('input', (e) => {
-    if (isBooting || isXdirOpen || isQyverdanOpen) return;
+    if (isBooting) return;
+    // 모바일 키보드: keydown 에 e.code / e.key 가 오지 않으므로 input 이벤트로 Y/N 처리
+    if (isModalOpen && isQyverdanFixPrompt) {           // XDIR 의 Out of memory 창
+      const v = hiddenInput.value.trim().toLowerCase();
+      hiddenInput.value = '';
+      if (!qyverdanFixReady) return;
+      const c = v.slice(-1);
+      if (c === 'y' || c === 'ㅛ') {
+        closeModal();
+        qyverdanFixed = true;
+        openqyverdan();
+      } else if (c === 'n' || c === 'ㅜ') {
+        closeModal();
+      }
+      return;
+    }
+    if (isXdirOpen || isQyverdanOpen) return;
+    if (dosFixAsk) {                                      // 도스 프롬프트의 Out of memory 창
+      const v = hiddenInput.value.trim().toLowerCase();
+      if (v === 'y' || v === 'n') {
+        hiddenInput.value = '';
+        currentInput = '';
+        handleDosCommand(v === 'y' ? 'Y' : 'N');
+        return;
+      }
+    }
     sanitizeDosInput();
     currentInput = e.target.value;
     if (promptSpan) {
