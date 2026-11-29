@@ -4,9 +4,13 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>QyverVM - ClassicOS 3.1 (Standard)</title>
+<!-- 웹폰트: Neo둥근모 (SIL OFL 1.1, 공식 웹 폰트 키트, jsDelivr CDN). 불러오지 못하면 굴림체 등으로 대체됩니다. -->
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/neodgm/neodgm-webfont@latest/neodgm/style.css">
 <style>
-  /* 외부 웹폰트 없음: Windows 기본 폰트(굴림체/돋움체/맑은 고딕)를 시스템에서 직접 사용 */
-  :root { --font-main: 'GulimChe', '굴림체', 'DotumChe', '돋움체', 'Gulim', '굴림', 'Malgun Gothic', '맑은 고딕', 'Apple SD Gothic Neo', 'Noto Sans Mono CJK KR', 'Consolas', 'Courier New', monospace; }
+  :root { --font-main: 'NeoDunggeunmo', 'GulimChe', '굴림체', 'DotumChe', '돋움체', 'Gulim', '굴림', 'Malgun Gothic', '맑은 고딕', 'Apple SD Gothic Neo', 'Noto Sans Mono CJK KR', 'Consolas', 'Courier New', monospace; }
+
+  b, strong, th, h1, h2, h3 { font-weight: normal; }
+  input, textarea, button { font-family: var(--font-main); }
 
   * {
     box-sizing: border-box;
@@ -91,12 +95,12 @@
   .title-text {
     background-color: transparent; /* 불투명한 사각박스 제거를 위해 투명으로 변경 */
     padding: 0 10px;
-    font-family: 'Dotum', '돋움', 'Malgun Gothic', '맑은 고딕', 'Segoe UI', sans-serif;
-    font-size: 12px;
-    font-weight: bold;
+    font-family: var(--font-main);
+    font-size: 16px;
+    font-weight: normal;
     color: #000;
     z-index: 2;
-    letter-spacing: 0.3px;
+    letter-spacing: 0;
   }
 
   /* Inner Bezel & CRT Screen */
@@ -112,8 +116,11 @@
     background-color: #060606;
     color: #d8d8d8;
     font-family: var(--font-main);
-    font-size: 18px;
-    line-height: 1.18;
+    font-size: 16px;
+    line-height: 21px;
+    font-kerning: none;
+    -webkit-font-smoothing: none;
+    -moz-osx-font-smoothing: grayscale;
     position: relative;
     overflow: hidden;
     box-shadow: inset 0 0 12px rgba(0, 0, 0, 0.9);
@@ -252,7 +259,7 @@
   .col-ext { width: 48px; display: inline-block; }
   .col-meta { flex: 1; text-align: right; color: #cfcfcf; }
 
-  .c-updir { color: #ffb070; font-weight: bold; }
+  .c-updir { color: #ffb070; font-weight: normal; }
   .c-subdir { color: #ff8c42; }
   .c-subdir-tag { color: #ff8c42; }
   .c-exe { color: #52e368; }
@@ -326,21 +333,21 @@
     padding: 3px 10px;
     display: flex;
     justify-content: space-between;
-    font-weight: bold;
+    font-weight: normal;
   }
   .xhelp-body { padding: 10px 16px 8px; }
   .xhelp-row { display: flex; gap: 10px; padding: 2px 0; white-space: pre; }
-  .xhelp-key { flex: none; width: 112px; color: #ffe853; font-weight: bold; }
+  .xhelp-key { flex: none; width: 112px; color: #ffe853; font-weight: normal; }
   .xhelp-desc { color: #d8d8d8; }
   .xhelp-sep { border-top: 1px solid #2a2d78; margin: 6px 0; }
-  .xhelp-note { color: #b8bdf7; font-size: 15px; }
+  .xhelp-note { color: #b8bdf7; font-size: 16px; }
   .xhelp-foot {
     background-color: #2a2d78;
     border-top: 1px solid #8f96f0;
     color: #ffe853;
     padding: 3px 10px;
     text-align: right;
-    font-size: 15px;
+    font-size: 16px;
   }
 
   /* Internal File Viewer Modal */
@@ -362,7 +369,7 @@
     padding: 3px 10px;
     display: flex;
     justify-content: space-between;
-    font-weight: bold;
+    font-weight: normal;
   }
 
   .tui-modal-body {
@@ -379,7 +386,7 @@
     padding: 3px 10px;
     text-align: right;
     color: #ffe853;
-    font-size: 15px;
+    font-size: 16px;
   }
 
   /* =========================================================
@@ -433,7 +440,7 @@
   }
 
   .qyverdan-banner-line3 {
-    font-size: 15px;
+    font-size: 16px;
     color: #ffffff;
   }
 
@@ -522,8 +529,8 @@
     align-items: center;
     justify-content: space-between;
     padding: 0 6px;
-    font-size: 14px;
-    font-weight: bold;
+    font-size: 16px;
+    font-weight: normal;
     z-index: 10;
   }
 
@@ -627,7 +634,7 @@
   #dos-editor-textarea::-webkit-scrollbar { display: none; }
   #dos-editor-textarea::selection { background-color: #c0c0c0; color: #0000aa; }
 
-  .editor-vscroll, .editor-hscroll { display: flex; color: #000000; font-size: 14px; line-height: 16px; }
+  .editor-vscroll, .editor-hscroll { display: flex; color: #000000; font-size: 16px; line-height: 16px; }
   .editor-vscroll { grid-column: 2; grid-row: 1; flex-direction: column; border-left: 2px solid #ffffff; width: 16px; box-sizing: content-box; margin-right: -2px; }
   .editor-hscroll { grid-column: 1 / 3; grid-row: 2; border-top: 2px solid #ffffff; box-sizing: content-box; margin-bottom: -2px; }
   .editor-arrow {
@@ -635,7 +642,7 @@
     width: 16px; height: 16px;
     background-color: #c0c0c0;
     text-align: center;
-    font-weight: bold;
+    font-weight: normal;
     cursor: pointer;
   }
   .editor-track {
@@ -743,7 +750,7 @@
     white-space: pre-wrap;
     cursor: pointer;
   }
-  #dos-error .dos-err-bright { color: #fff; font-weight: bold; }
+  #dos-error .dos-err-bright { color: #fff; font-weight: normal; }
   #dos-error .dos-err-warn   { color: #ffe853; }
 
   /* =========================================================
@@ -763,7 +770,7 @@
     line-height: 22px;
   }
   .host-line { min-height: 22px; white-space: pre-wrap; text-shadow: 1px 1px 0 #000050; }
-  .host-line.h-title  { color: #ffff55; font-size: 26px; line-height: 34px; font-weight: bold; text-align: center; }
+  .host-line.h-title  { color: #ffff55; font-size: 32px; line-height: 34px; font-weight: normal; text-align: center; }
   .host-line.h-sub    { color: #55ffff; text-align: center; }
   .host-line.h-rule   { border-top: 3px double #55ffff; min-height: 0; height: 0; margin: 6px 0; }
   .host-line.h-white  { color: #ffffff; text-align: center; }
@@ -772,7 +779,7 @@
   .host-line.h-warn   { color: #ff5555; }
   .host-line.h-yellow { color: #ffff55; }
   .host-line.h-gap    { min-height: 12px; }
-  .host-prompt        { color: #ffffff; font-weight: bold; }
+  .host-prompt        { color: #ffffff; font-weight: normal; }
   .host-prompt .host-typed { color: #ffff55; }
 
   /* 이중선 박스 / 입력 필드 / 하단 안내 바 */
@@ -780,15 +787,15 @@
   .host-foot {
     flex: none; height: 24px; display: flex; align-items: center;
     padding: 0 14px; background-color: #aaaaaa; color: #000000;
-    border-top: 2px solid #ffffff; font-size: 14px; white-space: pre; text-shadow: none;
+    border-top: 2px solid #ffffff; font-size: 16px; white-space: pre; text-shadow: none;
   }
   .host-foot b { color: #0000a8; }
   .host-line.host-box { text-align: center; white-space: nowrap; height: 22px; text-shadow: none; }
   /* 글자 하나하나를 고정 폭 칸에 배치 → 폰트가 달라도 오른쪽 테두리가 어긋나지 않음 (한글·박스 문자 = 2칸) */
   .hc { display: inline-block; vertical-align: top; height: 22px; line-height: 22px; text-align: center; white-space: pre; }
-  .hb-line   { color: #55ffff; }
+  .hb-line   { color: #55ffff; font-family: 'GulimChe', '굴림체', 'DotumChe', '돋움체', monospace; }
   .hb-cyan   { color: #55ffff; }
-  .hb-yellow { color: #ffff55; font-weight: bold; }
+  .hb-yellow { color: #ffff55; font-weight: normal; }
   .hb-white  { color: #ffffff; }
   .hb-gray   { color: #c8c8c8; }
   .hb-dim    { color: #8a8ad8; }
@@ -810,20 +817,20 @@
     background: rgba(0, 0, 30, 0.45);
   }
   .setup-win {
-    width: 360px;
+    width: 420px;
     background-color: #c8c8c8;
     border: 2px solid #000;
     box-shadow: 6px 6px 0 #000, inset 1px 1px 0 #fff, inset -1px -1px 0 #777;
     color: #000;
     text-shadow: none;
   }
-  .setup-title { background-color: #0000a8; color: #fff; padding: 2px 10px; font-weight: bold; }
+  .setup-title { background-color: #0000a8; color: #fff; padding: 2px 10px; font-weight: normal; }
   .setup-body  { padding: 10px 16px; }
   .setup-label { margin-bottom: 4px; }
   .setup-port  { padding: 0 8px; }
   .setup-port.sel { background-color: #0000a8; color: #fff; }
-  .setup-info  { margin-top: 8px; color: #333; font-size: 15px; }
-  .setup-foot  { background-color: #a8a8a8; border-top: 1px solid #fff; padding: 2px 10px; font-size: 14px; text-align: center; }
+  .setup-info  { margin-top: 8px; color: #333; font-size: 16px; }
+  .setup-foot  { background-color: #a8a8a8; border-top: 1px solid #fff; padding: 2px 10px; font-size: 16px; text-align: center; }
 
 </style>
 </head>
@@ -1133,8 +1140,8 @@
 <polygon points="72,70 196,70 196,74 200,74 200,152 196,152 196,156 72,156 72,152 68,152 68,74 72,74" fill="#0a0a0a" stroke="#333" stroke-width="2"/>
 <rect x="74" y="76" width="20" height="2" fill="#ffffff" opacity="0.22"/>
 <rect x="74" y="76" width="2" height="14" fill="#ffffff" opacity="0.22"/>
-<text x="134" y="108" fill="#ffe869" font-family="'GulimChe', '굴림체', 'Gulim', '굴림', 'Malgun Gothic', monospace" font-size="15" font-weight="bold" text-anchor="middle">큐버단 통신 5.3</text>
-<text x="134" y="134" fill="#ff5e5e" font-family="'GulimChe', '굴림체', 'Courier New', monospace" font-size="18" text-anchor="middle">connected!</text>
+<text x="134" y="108" fill="#ffe869" font-family="'NeoDunggeunmo', 'GulimChe', '굴림체', 'Gulim', '굴림', 'Malgun Gothic', monospace" font-size="16" text-anchor="middle">큐버단 통신 5.3</text>
+<text x="134" y="134" fill="#ff5e5e" font-family="'NeoDunggeunmo', 'GulimChe', '굴림체', 'Courier New', monospace" font-size="16" text-anchor="middle">connected!</text>
 <rect x="70" y="162" width="4" height="4" fill="#55ff55"/>
 <rect x="172" y="161" width="8" height="8" fill="#888068" stroke="#101010" stroke-width="1"/>
 <rect x="188" y="161" width="8" height="8" fill="#888068" stroke="#101010" stroke-width="1"/>
@@ -1257,8 +1264,8 @@
 <rect x="386" y="136" width="86" height="60" fill="#404040" stroke="#101010" stroke-width="2"/>
 <polygon points="395,142 463,142 463,145 466,145 466,187 463,187 463,190 395,190 395,187 392,187 392,145 395,145" fill="#0a0a0a" stroke="#333" stroke-width="2"/>
 <rect x="396" y="146" width="14" height="2" fill="#ffffff" opacity="0.22"/>
-<text x="429" y="162" fill="#ffe869" font-family="'GulimChe', '굴림체', 'Gulim', '굴림', 'Malgun Gothic', monospace" font-size="14" font-weight="bold" text-anchor="middle">큐버단 통신</text>
-<text x="429" y="182" fill="#ffffff" font-family="'GulimChe', '굴림체', 'Gulim', '굴림', 'Malgun Gothic', monospace" font-size="14" font-weight="bold" text-anchor="middle">다중작업</text>
+<text x="429" y="162" fill="#ffe869" font-family="'NeoDunggeunmo', 'GulimChe', '굴림체', 'Gulim', '굴림', 'Malgun Gothic', monospace" font-size="16" text-anchor="middle">큐버단 통신</text>
+<text x="429" y="182" fill="#ffffff" font-family="'NeoDunggeunmo', 'GulimChe', '굴림체', 'Gulim', '굴림', 'Malgun Gothic', monospace" font-size="16" text-anchor="middle">다중작업</text>
 <rect x="480" y="140" width="38" height="18" fill="#b0b0a8" stroke="#555555" stroke-width="1"/>
 <rect x="486" y="148" width="26" height="3" fill="#101010"/>
 <rect x="480" y="162" width="38" height="18" fill="#b0b0a8" stroke="#555555" stroke-width="1"/>
@@ -2998,7 +3005,7 @@
   function hostSpacer(n) {
     const sp = document.createElement('span');
     sp.className = 'hc';
-    sp.style.width = n + 'ch';
+    sp.style.width = (n * 8) + 'px';
     return sp;
   }
 
@@ -3007,7 +3014,7 @@
     Array.from(str).forEach(ch => {
       const c = document.createElement('span');
       c.className = 'hc' + (cls ? ' ' + cls : '');
-      c.style.width = hostCellW(ch) + 'ch';
+      c.style.width = (hostCellW(ch) * 8) + 'px';
       c.textContent = ch;
       frag.appendChild(c);
     });
@@ -3332,7 +3339,7 @@
   const AUTO_CONNECT_NUMBER = '01234';   // 이 번호 접속 시 완료 후 자동 이동
   const AUTO_CONNECT_URL = 'computer.html';
   const HANDSHAKE_SEC = 15;              // ANSam 이후 핸드셰이크 구간 길이(초) - 늘리면 전체 소리가 길어짐
-  const MODEM_VOLUME = 0.25;             // 모뎀 소리 크기 (0 ~ 1.0, 리미터로 찢어짐 방지)
+  const MODEM_VOLUME = 0.30;             // 모뎀 소리 크기 (0 ~ 1.0, 리미터로 찢어짐 방지)
 
   let isDialing = false;
   let dialCtx = null;
