@@ -1,0 +1,4180 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>QyverVM - ClassicOS 3.1 (Standard)</title>
+<style>
+  /* 외부 웹폰트 없음: Windows 기본 폰트(굴림체/돋움체/맑은 고딕)를 시스템에서 직접 사용 */
+  :root { --font-main: 'GulimChe', '굴림체', 'DotumChe', '돋움체', 'Gulim', '굴림', 'Malgun Gothic', '맑은 고딕', 'Apple SD Gothic Neo', 'Noto Sans Mono CJK KR', 'Consolas', 'Courier New', monospace; }
+
+  * {
+    box-sizing: border-box;
+    user-select: none;
+  }
+
+  body {
+    margin: 0;
+    padding: 0;
+    background-color: #3a3a45;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    min-height: 100vh;
+    font-family: var(--font-main);
+    overflow: hidden;
+  }
+
+  /* Classic Window Frame */
+  .vm-window {
+    width: 820px;
+    max-width: 98vw;
+    background-color: #d4d4d4;
+    border: 2px solid #000;
+    box-shadow: 4px 4px 0px rgba(0, 0, 0, 0.55), inset 1px 1px 0px #fff, inset -1px -1px 0px #888;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* Classic Striped Title Bar */
+  .title-bar {
+    height: 24px;
+    background-color: #dcdcdc;
+    border-bottom: 2px solid #000;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 5px;
+    position: relative;
+  }
+
+  .title-stripes {
+    position: absolute;
+    left: 24px;
+    right: 44px;
+    top: 4px;
+    bottom: 4px;
+    background: repeating-linear-gradient(
+      to bottom,
+      #777 0px,
+      #777 1px,
+      transparent 1px,
+      transparent 3px
+    );
+    pointer-events: none;
+  }
+
+  .win-btn {
+    width: 14px;
+    height: 14px;
+    background-color: #dcdcdc;
+    border: 1px solid #000;
+    box-shadow: inset 1px 1px 0 #fff, inset -1px -1px 0 #777;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 10px;
+    cursor: pointer;
+    z-index: 2;
+  }
+
+  .win-btn:active {
+    box-shadow: inset 1px 1px 0 #555;
+  }
+
+  .title-right-btns {
+    display: flex;
+    gap: 3px;
+    z-index: 2;
+  }
+
+  .title-text {
+    background-color: transparent; /* 불투명한 사각박스 제거를 위해 투명으로 변경 */
+    padding: 0 10px;
+    font-family: 'Dotum', '돋움', 'Malgun Gothic', '맑은 고딕', 'Segoe UI', sans-serif;
+    font-size: 12px;
+    font-weight: bold;
+    color: #000;
+    z-index: 2;
+    letter-spacing: 0.3px;
+  }
+
+  /* Inner Bezel & CRT Screen */
+  .screen-bezel {
+    padding: 3px;
+    background-color: #9e9e9e;
+    border-top: 1px solid #555;
+  }
+
+  .crt-screen {
+    width: 100%;
+    height: 540px;
+    background-color: #060606;
+    color: #d8d8d8;
+    font-family: var(--font-main);
+    font-size: 18px;
+    line-height: 1.18;
+    position: relative;
+    overflow: hidden;
+    box-shadow: inset 0 0 12px rgba(0, 0, 0, 0.9);
+  }
+
+  /* Subtle CRT Scanlines */
+  .crt-screen::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+      rgba(18, 16, 16, 0) 50%, 
+      rgba(0, 0, 0, 0.20) 50%
+    );
+    background-size: 100% 3px;
+    pointer-events: none;
+    z-index: 50;
+  }
+
+  /* =========================================================
+     1. DOS Terminal View
+     ========================================================= */
+  #dos-view {
+    width: 100%;
+    height: 100%;
+    padding: 8px 14px;
+    overflow-y: auto;
+    white-space: pre-wrap;
+    word-break: break-all;
+    scrollbar-width: none;
+  }
+  #dos-view::-webkit-scrollbar {
+    display: none;
+  }
+
+  .dos-line {
+    min-height: 21px;   /* 부팅 메시지 24줄이 540px 화면에 잘리지 않고 모두 보이도록 */
+  }
+
+  /* flex 제거: 경로/입력/커서를 같은 인라인 흐름(baseline)에 두어
+     커서가 글자 줄과 항상 같은 Y 위치에 오도록 함 */
+  .prompt-row {
+    display: block;
+  }
+
+
+  /* DOS 밑줄(_) 커서: 텍스트 baseline 바로 아래에 위치 */
+  .cursor-block {
+    display: inline-block;
+    width: 1ch;
+    height: 3px;
+    background-color: #e0e0e0;
+    margin-left: 0;
+    vertical-align: -0.2em;
+    animation: blink 0.85s steps(1) infinite;
+  }
+
+  @keyframes blink {
+    0%, 49% { opacity: 1; }
+    50%, 100% { opacity: 0; }
+  }
+
+  #hidden-input {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 1px;
+    height: 1px;   /* 포커스 시 화면이 스크롤되어 윗줄이 잘리는 현상 방지 */
+    opacity: 0;
+    pointer-events: none;
+    ime-mode: disabled;
+  }
+
+  /* =========================================================
+     2. XDIR (Virtual TUI File Manager)
+     ========================================================= */
+  #xdir-view {
+    display: none;
+    width: 100%;
+    height: 100%;
+    flex-direction: column;
+    background-color: #050505;
+    color: #d8d8d8;
+    font-size: 16px;
+    line-height: 1.12;
+  }
+
+  .xdir-path-bar {
+    display: flex;
+    justify-content: space-between;
+    padding: 2px 8px;
+    background-color: #0a0a0a;
+    color: #c8c8c8;
+    border-bottom: 2px double #7a82d8;
+    font-size: 16px;
+  }
+
+  .xdir-panels {
+    flex: 1;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    border-bottom: 2px double #7a82d8;
+    overflow: hidden;
+  }
+
+  .xdir-col {
+    padding: 3px 6px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .xdir-col:first-child {
+    border-right: 2px double #7a82d8;
+  }
+
+  .xdir-row {
+    display: flex;
+    justify-content: space-between;
+    padding: 0 4px;
+    height: 22px;
+    align-items: center;
+    cursor: pointer;
+    white-space: pre;
+  }
+
+  .xdir-row.selected {
+    background-color: #8a2fb8 !important;
+    color: #ffffff !important;
+  }
+  .xdir-row.selected span {
+    color: #ffffff !important;
+  }
+
+  .col-name { width: 112px; display: inline-block; }
+  .col-ext { width: 48px; display: inline-block; }
+  .col-meta { flex: 1; text-align: right; color: #cfcfcf; }
+
+  .c-updir { color: #ffb070; font-weight: bold; }
+  .c-subdir { color: #ff8c42; }
+  .c-subdir-tag { color: #ff8c42; }
+  .c-exe { color: #52e368; }
+  .c-bat { color: #f5b942; }
+  .c-doc { color: #56d8e0; }
+  .c-sys { color: #b8c2cc; }
+  .c-drive { color: #d9a066; }
+
+  .xdir-summary-bar {
+    display: flex;
+    justify-content: space-between;
+    padding: 2px 8px;
+    background-color: #0e1030;
+    color: #b8bdf7;
+    font-size: 16px;
+    border-bottom: 1px solid #7a82d8;
+  }
+
+  .xdir-bottom-bar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    background-color: #3a3f9c;
+    color: #ffffff;
+    padding: 2px 6px;
+    font-size: 16px;
+  }
+
+  .xdir-bottom-left {
+    display: flex;
+    gap: 8px;
+  }
+
+  .xdir-badge {
+    background-color: #2a2d78;
+    padding: 0 6px;
+    border: 1px solid #8f96f0;
+  }
+
+  .xdir-bottom-keys span {
+    background-color: #2a2d78;
+    padding: 0 5px;
+    margin-left: 3px;
+    border: 1px solid #8f96f0;
+  }
+  .xdir-bottom-keys b { color: #ffe853; }
+  .xdir-bottom-keys span { cursor: pointer; }
+  .xdir-bottom-keys span:hover { background-color: #3a3f9c; }
+
+  /* XDIR F1 Help Popup */
+  #xdir-help {
+    display: none;
+    position: absolute;
+    inset: 0;
+    z-index: 40;
+    background: rgba(0, 0, 0, 0.55);
+    align-items: center;
+    justify-content: center;
+  }
+  .xhelp-box {
+    width: 540px;
+    max-width: 94%;
+    background-color: #0e1030;
+    border: 2px double #8f96f0;
+    box-shadow: 6px 6px 0 #000;
+    color: #e0e6ed;
+  }
+  .xhelp-title {
+    background-color: #3a3f9c;
+    color: #fff;
+    padding: 3px 10px;
+    display: flex;
+    justify-content: space-between;
+    font-weight: bold;
+  }
+  .xhelp-body { padding: 10px 16px 8px; }
+  .xhelp-row { display: flex; gap: 10px; padding: 2px 0; white-space: pre; }
+  .xhelp-key { flex: none; width: 112px; color: #ffe853; font-weight: bold; }
+  .xhelp-desc { color: #d8d8d8; }
+  .xhelp-sep { border-top: 1px solid #2a2d78; margin: 6px 0; }
+  .xhelp-note { color: #b8bdf7; font-size: 15px; }
+  .xhelp-foot {
+    background-color: #2a2d78;
+    border-top: 1px solid #8f96f0;
+    color: #ffe853;
+    padding: 3px 10px;
+    text-align: right;
+    font-size: 15px;
+  }
+
+  /* Internal File Viewer Modal */
+  #tui-modal {
+    display: none;
+    position: absolute;
+    inset: 45px 70px;
+    background-color: #0d1b2a;
+    border: 2px double #8f96f0;
+    box-shadow: 6px 6px 0 #000;
+    z-index: 30;
+    flex-direction: column;
+    color: #e0e6ed;
+  }
+
+  .tui-modal-header {
+    background-color: #3a3f9c;
+    color: #fff;
+    padding: 3px 10px;
+    display: flex;
+    justify-content: space-between;
+    font-weight: bold;
+  }
+
+  .tui-modal-body {
+    padding: 12px 14px;
+    flex: 1;
+    overflow-y: auto;
+    white-space: pre-wrap;
+    font-size: 16px;
+    line-height: 1.3;
+  }
+
+  .tui-modal-footer {
+    background-color: #2a2d78;
+    padding: 3px 10px;
+    text-align: right;
+    color: #ffe853;
+    font-size: 15px;
+  }
+
+  /* =========================================================
+     3. QYVERDAN v5.3 (Virtual Korean PC Communication Emulator)
+     ========================================================= */
+  #qyverdan-view {
+    display: none;
+    width: 100%;
+    height: 100%;
+    flex-direction: column;
+    background-color: #0945a8;
+    color: #ffffff;
+    font-family: var(--font-main);
+    position: relative;
+  }
+
+  /* Retro Blue Vertical Dithered Wall & Floor */
+  .qyverdan-room-bg {
+    flex: 1;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    background: repeating-linear-gradient(
+      to right,
+      #0b4eb8 0px,
+      #0b4eb8 2px,
+      #083d94 2px,
+      #083d94 4px
+    );
+    overflow: hidden;
+  }
+
+  /* Top Slogan & Group Description (Fictionalized) */
+  .qyverdan-banner {
+    text-align: center;
+    padding-top: 14px;
+    z-index: 5;
+    text-shadow: 2px 2px 0px #041d4a;
+    line-height: 1.45;
+  }
+
+  .qyverdan-banner-line1 {
+    font-size: 16px;
+    color: #a8e6ff;
+  }
+
+  .qyverdan-banner-line2 {
+    font-size: 16px;
+    color: #ffe869;
+    margin-bottom: 4px;
+  }
+
+  .qyverdan-banner-line3 {
+    font-size: 15px;
+    color: #ffffff;
+  }
+
+  /* Retro Desk & Hardware Pixel/Vector Illustration */
+  .qyverdan-illustration {
+    width: 100%;
+    height: 275px;
+    position: relative;
+    z-index: 4;
+    margin-top: 4px;
+  }
+
+  /* Lower Blue Command & Terminal Output Area */
+  .qyverdan-terminal-area {
+    flex: 1;
+    background: repeating-linear-gradient(
+      to right,
+      #083d96 0px,
+      #083d96 2px,
+      #06317a 2px,
+      #06317a 4px
+    );
+    border-top: 2px solid #1e6ce0;
+    padding: 8px 18px;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-start;
+    overflow-y: auto;
+    z-index: 6;
+    font-size: 16px;
+    line-height: 1.35;
+    scrollbar-width: none;
+  }
+  .qyverdan-terminal-area::-webkit-scrollbar {
+    display: none;
+  }
+
+  .qyverdan-log-line {
+    color: #e6f2ff;
+    white-space: pre-wrap;
+    text-shadow: 1px 1px 0 #031940;
+  }
+
+  .qyverdan-link {
+    cursor: pointer;
+    text-decoration: underline;
+  }
+
+  .qyverdan-cmd-row {
+    display: flex;
+    align-items: center;
+    margin-top: 2px;
+    color: #ffffff;
+    text-shadow: 1px 1px 0 #031940;
+  }
+
+  /* Orange/Brown Block Cursor */
+  .qyverdan-block-cursor {
+    display: inline-block;
+    width: 9px;
+    height: 17px;
+    background-color: #c85a32;
+    border: 1px solid #ff9d76;
+    margin-left: 2px;
+    vertical-align: middle;
+    animation: blink 0.8s steps(1) infinite;
+  }
+
+  #qyverdan-hidden-input {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 1px;
+    height: 1px;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  /* Bottom Gray Status Bar */
+  .qyverdan-status-bar {
+    height: 24px;
+    background-color: #c8c8c8;
+    color: #000000;
+    border-top: 2px solid #ffffff;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 6px;
+    font-size: 14px;
+    font-weight: bold;
+    z-index: 10;
+  }
+
+  .qyverdan-stat-group {
+    display: flex;
+    align-items: center;
+    height: 100%;
+  }
+
+  .qyverdan-stat-cell {
+    padding: 0 8px;
+    border-right: 1px solid #777;
+    box-shadow: inset -1px 0 0 #fff;
+    height: 18px;
+    display: flex;
+    align-items: center;
+    white-space: nowrap;
+  }
+
+  .qyverdan-stat-cell:last-child {
+    border-right: none;
+    box-shadow: none;
+  }
+
+  .qyverdan-led-box {
+    display: inline-flex;
+    gap: 2px;
+    padding: 2px 4px;
+    background-color: #888;
+    border: 1px solid #444;
+  }
+
+  .qyverdan-led {
+    width: 12px;
+    height: 10px;
+    background-color: #556b55;
+    border: 1px solid #222;
+  }
+  .qyverdan-led.on {
+    background-color: #52e368;
+  }
+
+  /* =========================================================
+     4. 한글 DOS 편집기 (FreeDOS Edit 계열의 단순한 텍스트 편집기 스타일)
+     ========================================================= */
+  #dos-editor-modal {
+    display: none;
+    position: absolute;
+    inset: 0;
+    background-color: #0000aa;
+    color: #c0c0c0;
+    z-index: 40;
+    flex-direction: column;
+    font-family: var(--font-main);
+    font-size: 16px;
+    line-height: 18px;
+  }
+  .editor-frame {
+    flex: 1;
+    min-height: 0;
+    position: relative;
+    display: grid;
+    grid-template-columns: 1fr 16px;
+    grid-template-rows: 1fr 16px;
+    margin: 12px 6px 4px;
+    border: 2px solid #ffffff;
+  }
+  .editor-titlebar {
+    position: absolute;
+    top: -12px;
+    left: 50%;
+    transform: translateX(-50%);
+    background-color: #0000aa;
+    color: #ffffff;
+    padding: 0 8px;
+    white-space: nowrap;
+    z-index: 1;
+  }
+  #dos-editor-textarea {
+    grid-column: 1;
+    grid-row: 1;
+    min-width: 0;
+    min-height: 0;
+    margin: 0;
+    background-color: transparent;
+    color: #c0c0c0;
+    caret-color: #ffffff;
+    border: none;
+    outline: none;
+    resize: none;
+    padding: 8px 6px 4px;
+    font-family: var(--font-main);
+    font-size: 16px;
+    line-height: 18px;
+    white-space: pre;
+    overflow: auto;
+    scrollbar-width: none;
+    user-select: text;
+    ime-mode: disabled;
+  }
+  #dos-editor-textarea::-webkit-scrollbar { display: none; }
+  #dos-editor-textarea::selection { background-color: #c0c0c0; color: #0000aa; }
+
+  .editor-vscroll, .editor-hscroll { display: flex; color: #000000; font-size: 14px; line-height: 16px; }
+  .editor-vscroll { grid-column: 2; grid-row: 1; flex-direction: column; border-left: 2px solid #ffffff; width: 16px; box-sizing: content-box; margin-right: -2px; }
+  .editor-hscroll { grid-column: 1 / 3; grid-row: 2; border-top: 2px solid #ffffff; box-sizing: content-box; margin-bottom: -2px; }
+  .editor-arrow {
+    flex: none;
+    width: 16px; height: 16px;
+    background-color: #c0c0c0;
+    text-align: center;
+    font-weight: bold;
+    cursor: pointer;
+  }
+  .editor-track {
+    flex: 1;
+    position: relative;
+    background-color: #0000aa;
+    background-image: repeating-conic-gradient(#4a4ae0 0% 25%, #0000aa 0% 50%);
+    background-size: 4px 4px;
+  }
+  .editor-thumb {
+    position: absolute;
+    left: 0; top: 0;
+    width: 16px; height: 16px;
+    background-color: #ffffff;
+  }
+
+  .editor-statusbar {
+    flex: none;
+    height: 22px;
+    background-color: #c0c0c0;
+    color: #000000;
+    padding: 1px 8px;
+    display: flex;
+    align-items: center;
+    gap: 0;
+    white-space: nowrap;
+  }
+  .editor-key { cursor: pointer; padding: 0 12px 0 0; margin-right: 12px; border-right: 1px solid #707070; }
+  .editor-key b { color: #0000aa; }
+  .editor-key:hover { background-color: #000000; color: #c0c0c0; }
+  .editor-key:hover b { color: #ffffff; }
+  #editor-cursor-pos {
+    margin-left: auto;
+    color: #000000;
+  }
+  .editor-bottomline {
+    flex: none;
+    min-height: 42px;
+    background-color: #000000;
+    color: #c0c0c0;
+    padding: 3px 4px;
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+  }
+  .editor-bottomline .lang { flex: none; }
+  #editor-hint-text { color: #ffff55; }
+  #editor-hint-text.saved { color: #55ff55; }
+
+  #editor-help-box {
+    display: none;
+    position: absolute;
+    left: 50%; top: 50%;
+    transform: translate(-50%, -50%);
+    width: 620px;
+    max-width: 94%;
+    max-height: 90%;
+    overflow-y: auto;
+    overflow-wrap: anywhere;
+    background-color: #0e1030;
+    color: #e0e6ed;
+    border: 2px double #8f96f0;
+    box-shadow: 6px 6px 0 #000000;
+    padding: 12px 16px;
+    white-space: pre-wrap;
+    line-height: 22px;
+    z-index: 2;
+    cursor: pointer;
+  }
+
+  /* =========================================================
+     5. PARK.EXE Retro Parking Screen
+     ========================================================= */
+  #park-view {
+    display: none;
+    position: absolute;
+    inset: 0;
+    z-index: 60;
+    background-color: #000000;
+    align-items: center;
+    justify-content: center;
+  }
+
+  #park-view img {
+    width: 100%;
+    height: 100%;
+    object-fit: fill;
+    display: block;
+    image-rendering: pixelated;
+  }
+
+
+  /* =========================================================
+     Out of memory : 실제 도스 화면 스타일 오버레이
+     ========================================================= */
+  #dos-error {
+    display: none;
+    position: absolute;
+    inset: 0;
+    background-color: #000;
+    color: #c8c8c8;
+    z-index: 40;
+    padding: 10px 14px;
+    overflow: hidden;
+    white-space: pre-wrap;
+    cursor: pointer;
+  }
+  #dos-error .dos-err-bright { color: #fff; font-weight: bold; }
+  #dos-error .dos-err-warn   { color: #ffe853; }
+
+  /* =========================================================
+     QYVERDAN 호스트 로그인 화면
+     ========================================================= */
+  #qyverdan-host {
+    display: none;
+    position: absolute;
+    left: 0; right: 0; top: 0; bottom: 24px;
+    background-color: #0000a8;
+    color: #e8e8e8;
+    z-index: 20;
+    flex-direction: column;
+    padding: 0;
+    overflow: hidden;
+    font-size: 16px;
+    line-height: 22px;
+  }
+  .host-line { min-height: 22px; white-space: pre-wrap; text-shadow: 1px 1px 0 #000050; }
+  .host-line.h-title  { color: #ffff55; font-size: 26px; line-height: 34px; font-weight: bold; text-align: center; }
+  .host-line.h-sub    { color: #55ffff; text-align: center; }
+  .host-line.h-rule   { border-top: 3px double #55ffff; min-height: 0; height: 0; margin: 6px 0; }
+  .host-line.h-white  { color: #ffffff; text-align: center; }
+  .host-line.h-gray   { color: #c8c8c8; padding-left: 24px; }
+  .host-line.h-notice { color: #55ff55; text-align: center; }
+  .host-line.h-warn   { color: #ff5555; }
+  .host-line.h-yellow { color: #ffff55; }
+  .host-line.h-gap    { min-height: 12px; }
+  .host-prompt        { color: #ffffff; font-weight: bold; }
+  .host-prompt .host-typed { color: #ffff55; }
+
+  /* 이중선 박스 / 입력 필드 / 하단 안내 바 */
+  .host-body { flex: 1; min-height: 0; padding: 8px 26px 0; overflow: hidden; }
+  .host-foot {
+    flex: none; height: 24px; display: flex; align-items: center;
+    padding: 0 14px; background-color: #aaaaaa; color: #000000;
+    border-top: 2px solid #ffffff; font-size: 14px; white-space: pre; text-shadow: none;
+  }
+  .host-foot b { color: #0000a8; }
+  .host-line.host-box { text-align: center; white-space: nowrap; height: 22px; text-shadow: none; }
+  /* 글자 하나하나를 고정 폭 칸에 배치 → 폰트가 달라도 오른쪽 테두리가 어긋나지 않음 (한글·박스 문자 = 2칸) */
+  .hc { display: inline-block; vertical-align: top; height: 22px; line-height: 22px; text-align: center; white-space: pre; }
+  .hb-line   { color: #55ffff; }
+  .hb-cyan   { color: #55ffff; }
+  .hb-yellow { color: #ffff55; font-weight: bold; }
+  .hb-white  { color: #ffffff; }
+  .hb-gray   { color: #c8c8c8; }
+  .hb-dim    { color: #8a8ad8; }
+  .host-field {
+    display: inline-block; vertical-align: top; width: 16ch; height: 22px; padding: 0 2px;
+    color: #ffff55; white-space: pre; overflow: hidden;
+  }
+
+  /* =========================================================
+     QYVERDAN 환경설정 (Alt+P)
+     ========================================================= */
+  #qyverdan-setup {
+    display: none;
+    position: absolute;
+    inset: 0;
+    z-index: 25;
+    align-items: center;
+    justify-content: center;
+    background: rgba(0, 0, 30, 0.45);
+  }
+  .setup-win {
+    width: 360px;
+    background-color: #c8c8c8;
+    border: 2px solid #000;
+    box-shadow: 6px 6px 0 #000, inset 1px 1px 0 #fff, inset -1px -1px 0 #777;
+    color: #000;
+    text-shadow: none;
+  }
+  .setup-title { background-color: #0000a8; color: #fff; padding: 2px 10px; font-weight: bold; }
+  .setup-body  { padding: 10px 16px; }
+  .setup-label { margin-bottom: 4px; }
+  .setup-port  { padding: 0 8px; }
+  .setup-port.sel { background-color: #0000a8; color: #fff; }
+  .setup-info  { margin-top: 8px; color: #333; font-size: 15px; }
+  .setup-foot  { background-color: #a8a8a8; border-top: 1px solid #fff; padding: 2px 10px; font-size: 14px; text-align: center; }
+
+</style>
+</head>
+<body>
+
+<div class="vm-window">
+  <!-- Classic Striped Title Bar -->
+  <div class="title-bar">
+    <div class="win-btn" id="btn-reboot" title="Reboot System">▪</div>
+    <div class="title-stripes"></div>
+    <div class="title-text">QyverVM - ClassicOS 3.1 (Standard)</div>
+    <div class="title-right-btns">
+      <div class="win-btn">❐</div>
+      <div class="win-btn">▤</div>
+    </div>
+  </div>
+
+  <!-- CRT Monitor Screen -->
+  <div class="screen-bezel">
+    <div class="crt-screen" id="screen-container">
+      <!-- 1. DOS Boot & Command Line View -->
+      <div id="dos-view"></div>
+      <input type="text" id="hidden-input" lang="en" inputmode="latin" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" />
+
+      <!-- 2. XDIR (Virtual TUI File Manager) View -->
+      <div id="xdir-view">
+        <div class="xdir-path-bar">
+          <span id="xdir-path-label">Path C:\XDIR\*.*</span>
+          <span>Volume [RETRO_DISK]</span>
+        </div>
+
+        <div class="xdir-panels">
+          <div class="xdir-col" id="xdir-left-col"></div>
+          <div class="xdir-col" id="xdir-right-col"></div>
+        </div>
+
+        <div class="xdir-summary-bar">
+          <span id="xdir-count-info">26 File   1 Dir</span>
+          <span>394,183 Byte.  1,963,655,168 (93.8%) byte free. (1996M)</span>
+        </div>
+
+        <div class="xdir-bottom-bar">
+          <div class="xdir-bottom-left">
+            <span class="xdir-badge" id="xdir-cur-item">..</span>
+            <span class="xdir-badge" id="xdir-cur-date">97-10-06  11:19</span>
+            <span class="xdir-badge" id="xdir-clock">97-10-30 THU 11:30:25pm</span>
+          </div>
+          <div class="xdir-bottom-keys">
+            <span data-xdir-act="help"><b>F1</b>=Help</span>
+            <span data-xdir-act="dos"><b>F10</b>=DOS</span>
+          </div>
+        </div>
+
+        <!-- F1 Help Popup -->
+        <div id="xdir-help">
+          <div class="xhelp-box">
+            <div class="xhelp-title"><span>XDIR v1.4  HELP</span><span>[ESC to Close]</span></div>
+            <div class="xhelp-body">
+              <div class="xhelp-row"><span class="xhelp-key">↑ ↓</span><span class="xhelp-desc">Move selection up / down</span></div>
+              <div class="xhelp-row"><span class="xhelp-key">← →</span><span class="xhelp-desc">Switch left / right column</span></div>
+              <div class="xhelp-row"><span class="xhelp-key">ENTER</span><span class="xhelp-desc">Enter SubDir / Up-Dir, run or view file</span></div>
+              <div class="xhelp-row"><span class="xhelp-key">F1</span><span class="xhelp-desc">Show this help</span></div>
+              <div class="xhelp-row"><span class="xhelp-key">F10 / ESC</span><span class="xhelp-desc">Exit to RETRO-DOS prompt</span></div>
+              <div class="xhelp-sep"></div>
+              <div class="xhelp-note">Tip: select [ Up-Dir ] and press ENTER to return to C:\*.*</div>
+            </div>
+            <div class="xhelp-foot">Press ESC to close</div>
+          </div>
+        </div>
+
+        <!-- Internal File Viewer Modal -->
+        <div id="tui-modal">
+          <div class="tui-modal-header">
+            <span id="modal-title">VIEWER</span>
+            <span>[ESC to Close]</span>
+          </div>
+          <div class="tui-modal-body" id="modal-body"></div>
+          <div class="tui-modal-footer">Press ESC or ENTER to return</div>
+        </div>
+
+        <!-- Out of memory : DOS 화면 오버레이 -->
+        <div id="dos-error"></div>
+
+        <!-- 한글 DOS 편집기 -->
+        <div id="dos-editor-modal">
+          <div class="editor-frame">
+            <div class="editor-titlebar" id="editor-filename">CONFIG.SYS</div>
+            <textarea id="dos-editor-textarea" wrap="off" spellcheck="false" autocomplete="off" autocapitalize="off"></textarea>
+            <div class="editor-vscroll">
+              <span class="editor-arrow" data-editor-act="up">↑</span>
+              <div class="editor-track"><div class="editor-thumb" id="editor-vthumb"></div></div>
+              <span class="editor-arrow" data-editor-act="down">↓</span>
+            </div>
+            <div class="editor-hscroll">
+              <span class="editor-arrow" data-editor-act="left">←</span>
+              <div class="editor-track"><div class="editor-thumb" id="editor-hthumb"></div></div>
+              <span class="editor-arrow" data-editor-act="right">→</span>
+            </div>
+          </div>
+          <div class="editor-statusbar">
+            <span class="editor-key" data-editor-act="help"><b>F1</b> 도움말</span>
+            <span class="editor-key" data-editor-act="save" id="editor-f2-label"><b>F2</b> 저장</span>
+            <span class="editor-key" data-editor-act="close"><b>Esc</b> 나가기</span>
+            <span id="editor-cursor-pos">00001:001</span>
+          </div>
+          <div class="editor-bottomline">
+            <span class="lang">[영문]</span>
+            <span id="editor-hint-text"></span>
+          </div>
+          <div id="editor-help-box" data-editor-act="help"></div>
+        </div>
+
+      </div>
+
+      <!-- 3. QYVERDAN v5.3 (Virtual PC Communication Emulator) View -->
+      <div id="qyverdan-view">
+        <div class="qyverdan-room-bg">
+          <!-- Fictionalized Slogan & Group Description -->
+          <div class="qyverdan-banner">
+            <div class="qyverdan-banner-line1">열정과 기술이 만나는 곳..</div>
+            <div class="qyverdan-banner-line2">(연) 1994 - 1997 큐버단 연구회</div>
+            <div class="qyverdan-banner-line3">'큐버단 연구회'은 자유로운 통신 문화를 여는 소프트웨어 연구모임입니다</div>
+          </div>
+
+          <!-- DOS 시절 감성 픽셀 일러스트: 책상 위 컴퓨터 2대 + 야경 창문/외장 모뎀/화분 (SVG) -->
+          <div class="qyverdan-illustration">
+            <svg viewBox="0 0 800 275" width="100%" height="100%" preserveAspectRatio="none" shape-rendering="crispEdges">
+<style>.qyverdan-led-a{animation:qyverdanLedA 1.3s steps(1,end) infinite}.qyverdan-led-b{animation:qyverdanLedB 0.9s steps(1,end) infinite}@keyframes qyverdanLedA{0%{opacity:1}50%{opacity:.2}100%{opacity:1}}@keyframes qyverdanLedB{0%{opacity:.2}50%{opacity:1}100%{opacity:.2}}@media (prefers-reduced-motion:reduce){.qyverdan-led-a,.qyverdan-led-b{animation:none}}</style>
+<defs><pattern id="qyverdanFloor" width="16" height="16" patternUnits="userSpaceOnUse"><rect width="16" height="16" fill="#06286a"/><rect width="8" height="8" fill="#072f7a"/><rect x="8" y="8" width="8" height="8" fill="#072f7a"/></pattern></defs>
+<rect x="0" y="258" width="800" height="17" fill="url(#qyverdanFloor)"/>
+<rect x="0" y="256" width="800" height="2" fill="#041d4a"/>
+<rect x="610" y="8" width="180" height="168" fill="#aaaaaa" stroke="#101010" stroke-width="2"/>
+<rect x="612" y="10" width="176" height="2" fill="#ffffff"/>
+<rect x="612" y="10" width="2" height="164" fill="#ffffff"/>
+<rect x="612" y="172" width="176" height="2" fill="#555555"/>
+<rect x="786" y="10" width="2" height="164" fill="#555555"/>
+<rect x="620" y="18" width="160" height="50" fill="#000060"/>
+<rect x="620" y="68" width="160" height="40" fill="#00007a"/>
+<rect x="620" y="108" width="160" height="58" fill="#0000a0"/>
+<rect x="630" y="26" width="2" height="2" fill="#ffffff"/>
+<rect x="652" y="40" width="2" height="2" fill="#ffffff"/>
+<rect x="676" y="24" width="2" height="2" fill="#ffffff"/>
+<rect x="688" y="52" width="2" height="2" fill="#ffffff"/>
+<rect x="716" y="30" width="2" height="2" fill="#ffffff"/>
+<rect x="764" y="56" width="2" height="2" fill="#ffffff"/>
+<rect x="640" y="66" width="2" height="2" fill="#ffffff"/>
+<rect x="726" y="60" width="2" height="2" fill="#ffffff"/>
+<rect x="670" y="70" width="2" height="2" fill="#ffffff"/>
+<rect x="748" y="30" width="6" height="2" fill="#ffff55"/>
+<rect x="746" y="32" width="10" height="2" fill="#ffff55"/>
+<rect x="744" y="34" width="14" height="2" fill="#ffff55"/>
+<rect x="744" y="36" width="14" height="2" fill="#ffff55"/>
+<rect x="744" y="38" width="14" height="2" fill="#ffff55"/>
+<rect x="746" y="40" width="10" height="2" fill="#ffff55"/>
+<rect x="748" y="42" width="6" height="2" fill="#ffff55"/>
+<rect x="750" y="34" width="4" height="4" fill="#cccc33"/>
+<rect x="754" y="40" width="2" height="2" fill="#cccc33"/>
+<rect x="620" y="104" width="22" height="62" fill="#303060" stroke="#0a0a30" stroke-width="2"/>
+<rect x="624" y="134" width="4" height="4" fill="#55ffff"/>
+<rect x="632" y="142" width="4" height="4" fill="#ffff55"/>
+<rect x="624" y="150" width="4" height="4" fill="#ffff55"/>
+<rect x="644" y="78" width="18" height="88" fill="#404078" stroke="#0a0a30" stroke-width="2"/>
+<rect x="656" y="116" width="4" height="4" fill="#ffff55"/>
+<rect x="648" y="124" width="4" height="4" fill="#ffff55"/>
+<rect x="656" y="132" width="4" height="4" fill="#55ffff"/>
+<rect x="664" y="114" width="26" height="52" fill="#2a2a58" stroke="#0a0a30" stroke-width="2"/>
+<rect x="668" y="120" width="4" height="4" fill="#55ffff"/>
+<rect x="676" y="128" width="4" height="4" fill="#ffff55"/>
+<rect x="668" y="136" width="4" height="4" fill="#55ffff"/>
+<rect x="676" y="152" width="4" height="4" fill="#ffff55"/>
+<rect x="692" y="62" width="16" height="104" fill="#505090" stroke="#0a0a30" stroke-width="2"/>
+<rect x="696" y="68" width="4" height="4" fill="#ffff55"/>
+<rect x="696" y="92" width="4" height="4" fill="#55ffff"/>
+<rect x="696" y="100" width="4" height="4" fill="#55ffff"/>
+<rect x="696" y="108" width="4" height="4" fill="#ffff55"/>
+<rect x="696" y="116" width="4" height="4" fill="#ffff55"/>
+<rect x="696" y="140" width="4" height="4" fill="#ffff55"/>
+<rect x="696" y="156" width="4" height="4" fill="#ffff55"/>
+<rect x="710" y="94" width="24" height="72" fill="#303060" stroke="#0a0a30" stroke-width="2"/>
+<rect x="722" y="100" width="4" height="4" fill="#55ffff"/>
+<rect x="714" y="108" width="4" height="4" fill="#55ffff"/>
+<rect x="722" y="108" width="4" height="4" fill="#55ffff"/>
+<rect x="722" y="132" width="4" height="4" fill="#55ffff"/>
+<rect x="714" y="140" width="4" height="4" fill="#ffff55"/>
+<rect x="722" y="140" width="4" height="4" fill="#ffff55"/>
+<rect x="722" y="156" width="4" height="4" fill="#ffff55"/>
+<rect x="736" y="72" width="20" height="94" fill="#404078" stroke="#0a0a30" stroke-width="2"/>
+<rect x="740" y="78" width="4" height="4" fill="#ffff55"/>
+<rect x="748" y="78" width="4" height="4" fill="#55ffff"/>
+<rect x="740" y="86" width="4" height="4" fill="#ffff55"/>
+<rect x="740" y="94" width="4" height="4" fill="#ffff55"/>
+<rect x="740" y="102" width="4" height="4" fill="#55ffff"/>
+<rect x="748" y="102" width="4" height="4" fill="#55ffff"/>
+<rect x="748" y="126" width="4" height="4" fill="#ffff55"/>
+<rect x="740" y="134" width="4" height="4" fill="#ffff55"/>
+<rect x="740" y="142" width="4" height="4" fill="#ffff55"/>
+<rect x="748" y="142" width="4" height="4" fill="#55ffff"/>
+<rect x="748" y="150" width="4" height="4" fill="#ffff55"/>
+<rect x="758" y="108" width="22" height="58" fill="#2a2a58" stroke="#0a0a30" stroke-width="2"/>
+<rect x="770" y="122" width="4" height="4" fill="#ffff55"/>
+<rect x="770" y="130" width="4" height="4" fill="#55ffff"/>
+<rect x="770" y="138" width="4" height="4" fill="#55ffff"/>
+<rect x="699" y="52" width="2" height="10" fill="#aaaaaa"/>
+<rect x="698" y="50" width="4" height="2" fill="#ff5555"/>
+<rect x="696" y="18" width="8" height="148" fill="#aaaaaa" stroke="#101010" stroke-width="2"/>
+<rect x="620" y="90" width="160" height="6" fill="#aaaaaa" stroke="#101010" stroke-width="2"/>
+<rect x="698" y="20" width="2" height="144" fill="#ffffff"/>
+<rect x="622" y="92" width="156" height="2" fill="#ffffff"/>
+<rect x="604" y="176" width="192" height="10" fill="#888888" stroke="#101010" stroke-width="2"/>
+<rect x="606" y="178" width="188" height="2" fill="#cccccc"/>
+<rect x="606" y="178" width="2" height="6" fill="#cccccc"/>
+<rect x="606" y="182" width="188" height="2" fill="#444444"/>
+<rect x="792" y="178" width="2" height="6" fill="#444444"/>
+<rect x="620" y="244" width="6" height="14" fill="#555555" stroke="#101010" stroke-width="2"/>
+<rect x="702" y="244" width="6" height="14" fill="#555555" stroke="#101010" stroke-width="2"/>
+<rect x="614" y="196" width="100" height="16" fill="#d8d0b8" stroke="#101010" stroke-width="2"/>
+<rect x="616" y="198" width="96" height="2" fill="#f4efe0"/>
+<rect x="616" y="198" width="2" height="12" fill="#f4efe0"/>
+<rect x="616" y="208" width="96" height="2" fill="#8a8268"/>
+<rect x="710" y="198" width="2" height="12" fill="#8a8268"/>
+<rect x="692" y="201" width="16" height="2" fill="#555555"/>
+<rect x="692" y="205" width="16" height="2" fill="#555555"/>
+<rect x="622" y="202" width="4" height="4" fill="#55ff55" class="qyverdan-led-a"/>
+<rect x="632" y="202" width="4" height="4" fill="#ff5555"/>
+<rect x="642" y="202" width="4" height="4" fill="#55ff55" class="qyverdan-led-a"/>
+<rect x="652" y="202" width="4" height="4" fill="#ffff55" class="qyverdan-led-b"/>
+<rect x="662" y="202" width="4" height="4" fill="#55ffff" class="qyverdan-led-a"/>
+<rect x="672" y="202" width="4" height="4" fill="#55ff55"/>
+<rect x="682" y="202" width="4" height="4" fill="#ff5555" class="qyverdan-led-a"/>
+<rect x="614" y="214" width="100" height="16" fill="#d8d0b8" stroke="#101010" stroke-width="2"/>
+<rect x="616" y="216" width="96" height="2" fill="#f4efe0"/>
+<rect x="616" y="216" width="2" height="12" fill="#f4efe0"/>
+<rect x="616" y="226" width="96" height="2" fill="#8a8268"/>
+<rect x="710" y="216" width="2" height="12" fill="#8a8268"/>
+<rect x="692" y="219" width="16" height="2" fill="#555555"/>
+<rect x="692" y="223" width="16" height="2" fill="#555555"/>
+<rect x="622" y="220" width="4" height="4" fill="#55ff55"/>
+<rect x="632" y="220" width="4" height="4" fill="#ff5555" class="qyverdan-led-a"/>
+<rect x="642" y="220" width="4" height="4" fill="#55ff55" class="qyverdan-led-b"/>
+<rect x="652" y="220" width="4" height="4" fill="#ffff55" class="qyverdan-led-a"/>
+<rect x="662" y="220" width="4" height="4" fill="#55ffff"/>
+<rect x="672" y="220" width="4" height="4" fill="#55ff55" class="qyverdan-led-a"/>
+<rect x="682" y="220" width="4" height="4" fill="#ff5555"/>
+<rect x="614" y="232" width="100" height="16" fill="#d8d0b8" stroke="#101010" stroke-width="2"/>
+<rect x="616" y="234" width="96" height="2" fill="#f4efe0"/>
+<rect x="616" y="234" width="2" height="12" fill="#f4efe0"/>
+<rect x="616" y="244" width="96" height="2" fill="#8a8268"/>
+<rect x="710" y="234" width="2" height="12" fill="#8a8268"/>
+<rect x="692" y="237" width="16" height="2" fill="#555555"/>
+<rect x="692" y="241" width="16" height="2" fill="#555555"/>
+<rect x="622" y="238" width="4" height="4" fill="#55ff55" class="qyverdan-led-a"/>
+<rect x="632" y="238" width="4" height="4" fill="#ff5555" class="qyverdan-led-b"/>
+<rect x="642" y="238" width="4" height="4" fill="#55ff55" class="qyverdan-led-a"/>
+<rect x="652" y="238" width="4" height="4" fill="#ffff55"/>
+<rect x="662" y="238" width="4" height="4" fill="#55ffff" class="qyverdan-led-a"/>
+<rect x="672" y="238" width="4" height="4" fill="#55ff55"/>
+<rect x="682" y="238" width="4" height="4" fill="#ff5555" class="qyverdan-led-a"/>
+<polygon points="730,226 784,226 778,256 736,256" fill="#b8602e" stroke="#101010" stroke-width="2"/>
+<rect x="726" y="218" width="62" height="9" fill="#d07a3c" stroke="#101010" stroke-width="2"/>
+<rect x="732" y="222" width="50" height="3" fill="#4a2e1b"/>
+<polygon points="757,218 740,198 722,194 734,208" fill="#00aa00" stroke="#003300" stroke-width="2"/>
+<polygon points="757,218 736,182 720,176 740,196" fill="#55ff55" stroke="#003300" stroke-width="2"/>
+<polygon points="757,218 752,170 745,158 764,186" fill="#00aa00" stroke="#003300" stroke-width="2"/>
+<polygon points="757,218 778,180 794,174 772,200" fill="#55ff55" stroke="#003300" stroke-width="2"/>
+<polygon points="757,218 782,204 798,206 774,214" fill="#00aa00" stroke="#003300" stroke-width="2"/>
+<rect x="0" y="204" width="598" height="34" fill="#cdbf9a" stroke="#101010" stroke-width="2"/>
+<rect x="2" y="208" width="594" height="2" fill="#dccfae"/>
+<rect x="2" y="216" width="594" height="2" fill="#dccfae"/>
+<rect x="2" y="224" width="594" height="2" fill="#dccfae"/>
+<rect x="2" y="232" width="594" height="2" fill="#dccfae"/>
+<rect x="0" y="238" width="598" height="8" fill="#9c8c68" stroke="#101010" stroke-width="2"/>
+<rect x="0" y="246" width="598" height="10" fill="#6e6048" stroke="#101010" stroke-width="2"/>
+<rect x="598" y="206" width="4" height="50" fill="#5a4e3a" stroke="#101010" stroke-width="2"/>
+<rect x="10" y="256" width="14" height="19" fill="#6e6048" stroke="#101010" stroke-width="2"/>
+<rect x="572" y="256" width="14" height="19" fill="#6e6048" stroke="#101010" stroke-width="2"/>
+<rect x="40" y="176" width="196" height="28" fill="#d8d0b8" stroke="#101010" stroke-width="2"/>
+<rect x="42" y="178" width="192" height="2" fill="#f4efe0"/>
+<rect x="42" y="178" width="2" height="24" fill="#f4efe0"/>
+<rect x="42" y="200" width="192" height="2" fill="#8a8268"/>
+<rect x="232" y="178" width="2" height="24" fill="#8a8268"/>
+<rect x="52" y="182" width="60" height="14" fill="#c0b8a0" stroke="#555555" stroke-width="1"/>
+<rect x="120" y="182" width="44" height="14" fill="#c0b8a0" stroke="#555555" stroke-width="1"/>
+<rect x="58" y="188" width="48" height="3" fill="#101010"/>
+<rect x="100" y="184" width="6" height="4" fill="#888068"/>
+<rect x="128" y="187" width="30" height="2" fill="#101010"/>
+<rect x="150" y="191" width="8" height="3" fill="#888068"/>
+<rect x="172" y="184" width="4" height="4" fill="#55ff55"/>
+<rect x="180" y="184" width="4" height="4" fill="#ff5555"/>
+<rect x="194" y="182" width="28" height="14" fill="#101010"/>
+<rect x="198" y="184" width="8" height="2" fill="#ff3333"/>
+<rect x="204" y="188" width="2" height="6" fill="#ff3333"/>
+<rect x="198" y="192" width="8" height="2" fill="#ff3333"/>
+<rect x="198" y="188" width="2" height="6" fill="#ff3333"/>
+<rect x="198" y="184" width="2" height="6" fill="#ff3333"/>
+<rect x="198" y="188" width="8" height="2" fill="#ff3333"/>
+<rect x="210" y="184" width="8" height="2" fill="#ff3333"/>
+<rect x="216" y="188" width="2" height="6" fill="#ff3333"/>
+<rect x="210" y="192" width="8" height="2" fill="#ff3333"/>
+<rect x="210" y="188" width="2" height="6" fill="#ff3333"/>
+<rect x="210" y="184" width="2" height="6" fill="#ff3333"/>
+<rect x="210" y="188" width="8" height="2" fill="#ff3333"/>
+<rect x="52" y="58" width="164" height="118" fill="#d8d0b8" stroke="#101010" stroke-width="2"/>
+<rect x="54" y="60" width="160" height="2" fill="#f4efe0"/>
+<rect x="54" y="60" width="2" height="114" fill="#f4efe0"/>
+<rect x="54" y="172" width="160" height="2" fill="#8a8268"/>
+<rect x="212" y="60" width="2" height="114" fill="#8a8268"/>
+<polygon points="72,70 196,70 196,74 200,74 200,152 196,152 196,156 72,156 72,152 68,152 68,74 72,74" fill="#0a0a0a" stroke="#333" stroke-width="2"/>
+<rect x="74" y="76" width="20" height="2" fill="#ffffff" opacity="0.22"/>
+<rect x="74" y="76" width="2" height="14" fill="#ffffff" opacity="0.22"/>
+<text x="134" y="108" fill="#ffe869" font-family="'GulimChe', '굴림체', 'Gulim', '굴림', 'Malgun Gothic', monospace" font-size="15" font-weight="bold" text-anchor="middle">큐버단 통신 5.3</text>
+<text x="134" y="134" fill="#ff5e5e" font-family="'GulimChe', '굴림체', 'Courier New', monospace" font-size="18" text-anchor="middle">connected!</text>
+<rect x="70" y="162" width="4" height="4" fill="#55ff55"/>
+<rect x="172" y="161" width="8" height="8" fill="#888068" stroke="#101010" stroke-width="1"/>
+<rect x="188" y="161" width="8" height="8" fill="#888068" stroke="#101010" stroke-width="1"/>
+<polyline points="140,216 140,206" fill="none" stroke="#101010" stroke-width="2"/>
+<rect x="40" y="214" width="214" height="22" fill="#d8d0b8" stroke="#101010" stroke-width="2"/>
+<rect x="42" y="216" width="210" height="2" fill="#f4efe0"/>
+<rect x="42" y="216" width="2" height="18" fill="#f4efe0"/>
+<rect x="42" y="232" width="210" height="2" fill="#8a8268"/>
+<rect x="250" y="216" width="2" height="18" fill="#8a8268"/>
+<rect x="48" y="219" width="6" height="3" fill="#a09880"/>
+<rect x="56" y="219" width="6" height="3" fill="#f4efe0"/>
+<rect x="64" y="219" width="6" height="3" fill="#f4efe0"/>
+<rect x="72" y="219" width="6" height="3" fill="#f4efe0"/>
+<rect x="80" y="219" width="6" height="3" fill="#f4efe0"/>
+<rect x="88" y="219" width="6" height="3" fill="#f4efe0"/>
+<rect x="96" y="219" width="6" height="3" fill="#f4efe0"/>
+<rect x="104" y="219" width="6" height="3" fill="#f4efe0"/>
+<rect x="112" y="219" width="6" height="3" fill="#f4efe0"/>
+<rect x="120" y="219" width="6" height="3" fill="#f4efe0"/>
+<rect x="128" y="219" width="6" height="3" fill="#f4efe0"/>
+<rect x="136" y="219" width="6" height="3" fill="#f4efe0"/>
+<rect x="144" y="219" width="6" height="3" fill="#f4efe0"/>
+<rect x="152" y="219" width="6" height="3" fill="#f4efe0"/>
+<rect x="160" y="219" width="6" height="3" fill="#f4efe0"/>
+<rect x="168" y="219" width="6" height="3" fill="#f4efe0"/>
+<rect x="176" y="219" width="6" height="3" fill="#f4efe0"/>
+<rect x="184" y="219" width="6" height="3" fill="#f4efe0"/>
+<rect x="192" y="219" width="6" height="3" fill="#f4efe0"/>
+<rect x="200" y="219" width="6" height="3" fill="#f4efe0"/>
+<rect x="208" y="219" width="6" height="3" fill="#f4efe0"/>
+<rect x="216" y="219" width="6" height="3" fill="#f4efe0"/>
+<rect x="224" y="219" width="6" height="3" fill="#f4efe0"/>
+<rect x="232" y="219" width="6" height="3" fill="#f4efe0"/>
+<rect x="240" y="219" width="6" height="3" fill="#a09880"/>
+<rect x="48" y="224" width="6" height="3" fill="#a09880"/>
+<rect x="56" y="224" width="6" height="3" fill="#f4efe0"/>
+<rect x="64" y="224" width="6" height="3" fill="#f4efe0"/>
+<rect x="72" y="224" width="6" height="3" fill="#f4efe0"/>
+<rect x="80" y="224" width="6" height="3" fill="#f4efe0"/>
+<rect x="88" y="224" width="6" height="3" fill="#f4efe0"/>
+<rect x="96" y="224" width="6" height="3" fill="#f4efe0"/>
+<rect x="104" y="224" width="6" height="3" fill="#f4efe0"/>
+<rect x="112" y="224" width="6" height="3" fill="#f4efe0"/>
+<rect x="120" y="224" width="6" height="3" fill="#f4efe0"/>
+<rect x="128" y="224" width="6" height="3" fill="#f4efe0"/>
+<rect x="136" y="224" width="6" height="3" fill="#f4efe0"/>
+<rect x="144" y="224" width="6" height="3" fill="#f4efe0"/>
+<rect x="152" y="224" width="6" height="3" fill="#f4efe0"/>
+<rect x="160" y="224" width="6" height="3" fill="#f4efe0"/>
+<rect x="168" y="224" width="6" height="3" fill="#f4efe0"/>
+<rect x="176" y="224" width="6" height="3" fill="#f4efe0"/>
+<rect x="184" y="224" width="6" height="3" fill="#f4efe0"/>
+<rect x="192" y="224" width="6" height="3" fill="#f4efe0"/>
+<rect x="200" y="224" width="6" height="3" fill="#f4efe0"/>
+<rect x="208" y="224" width="6" height="3" fill="#f4efe0"/>
+<rect x="216" y="224" width="6" height="3" fill="#f4efe0"/>
+<rect x="224" y="224" width="6" height="3" fill="#f4efe0"/>
+<rect x="232" y="224" width="6" height="3" fill="#f4efe0"/>
+<rect x="240" y="224" width="6" height="3" fill="#a09880"/>
+<rect x="52" y="229" width="12" height="3" fill="#a09880"/>
+<rect x="68" y="229" width="84" height="3" fill="#f4efe0"/>
+<rect x="156" y="229" width="12" height="3" fill="#a09880"/>
+<rect x="176" y="229" width="66" height="3" fill="#f4efe0"/>
+<polyline points="279,218 279,208 262,208" fill="none" stroke="#101010" stroke-width="2"/>
+<rect x="272" y="218" width="16" height="22" fill="#d8d0b8" stroke="#101010" stroke-width="2"/>
+<rect x="274" y="220" width="12" height="2" fill="#f4efe0"/>
+<rect x="274" y="220" width="2" height="18" fill="#f4efe0"/>
+<rect x="274" y="236" width="12" height="2" fill="#8a8268"/>
+<rect x="284" y="220" width="2" height="18" fill="#8a8268"/>
+<rect x="279" y="220" width="2" height="8" fill="#101010"/>
+<rect x="274" y="228" width="12" height="2" fill="#8a8268"/>
+<rect x="266" y="206" width="16" height="4" fill="#101010"/>
+<rect x="336" y="206" width="16" height="4" fill="#101010"/>
+<rect x="262" y="40" width="94" height="166" fill="#d8d0b8" stroke="#101010" stroke-width="2"/>
+<rect x="264" y="42" width="90" height="2" fill="#f4efe0"/>
+<rect x="264" y="42" width="2" height="162" fill="#f4efe0"/>
+<rect x="264" y="202" width="90" height="2" fill="#8a8268"/>
+<rect x="352" y="42" width="2" height="162" fill="#8a8268"/>
+<rect x="272" y="50" width="76" height="22" fill="#c0b8a0" stroke="#555555" stroke-width="1"/>
+<rect x="280" y="59" width="60" height="4" fill="#101010"/>
+<rect x="286" y="54" width="8" height="3" fill="#888068"/>
+<rect x="272" y="78" width="76" height="22" fill="#c0b8a0" stroke="#555555" stroke-width="1"/>
+<rect x="280" y="87" width="60" height="4" fill="#101010"/>
+<rect x="286" y="82" width="8" height="3" fill="#888068"/>
+<rect x="332" y="93" width="8" height="4" fill="#55ff55"/>
+<rect x="272" y="106" width="48" height="16" fill="#c0b8a0" stroke="#555555" stroke-width="1"/>
+<rect x="280" y="112" width="32" height="2" fill="#101010"/>
+<rect x="274" y="130" width="12" height="12" fill="#888068" stroke="#101010" stroke-width="1"/>
+<rect x="279" y="133" width="2" height="6" fill="#101010"/>
+<rect x="326" y="126" width="22" height="22" fill="#c4231b" stroke="#101010" stroke-width="2"/>
+<rect x="330" y="130" width="14" height="14" fill="#e0382e"/>
+<rect x="330" y="130" width="14" height="2" fill="#ff8a80"/>
+<rect x="274" y="150" width="34" height="16" fill="#101010"/>
+<rect x="280" y="153" width="8" height="2" fill="#ff3333"/>
+<rect x="286" y="153" width="2" height="6" fill="#ff3333"/>
+<rect x="286" y="157" width="2" height="6" fill="#ff3333"/>
+<rect x="280" y="161" width="8" height="2" fill="#ff3333"/>
+<rect x="280" y="157" width="8" height="2" fill="#ff3333"/>
+<rect x="294" y="153" width="8" height="2" fill="#ff3333"/>
+<rect x="300" y="153" width="2" height="6" fill="#ff3333"/>
+<rect x="300" y="157" width="2" height="6" fill="#ff3333"/>
+<rect x="294" y="161" width="8" height="2" fill="#ff3333"/>
+<rect x="294" y="157" width="8" height="2" fill="#ff3333"/>
+<rect x="314" y="154" width="4" height="4" fill="#55ff55"/>
+<rect x="322" y="154" width="4" height="4" fill="#ff5555"/>
+<rect x="272" y="176" width="76" height="2" fill="#888068"/>
+<rect x="272" y="182" width="76" height="2" fill="#888068"/>
+<rect x="272" y="188" width="76" height="2" fill="#888068"/>
+<rect x="272" y="194" width="76" height="2" fill="#888068"/>
+<rect x="420" y="114" width="60" height="6" fill="#606060" stroke="#101010" stroke-width="2"/>
+<rect x="420" y="114" width="6" height="16" fill="#606060" stroke="#101010" stroke-width="2"/>
+<rect x="474" y="114" width="6" height="16" fill="#606060" stroke="#101010" stroke-width="2"/>
+<rect x="382" y="206" width="12" height="4" fill="#101010"/>
+<rect x="506" y="206" width="12" height="4" fill="#101010"/>
+<rect x="376" y="126" width="148" height="80" fill="#c8c8c0" stroke="#101010" stroke-width="2"/>
+<rect x="378" y="128" width="144" height="2" fill="#f4f4ee"/>
+<rect x="378" y="128" width="2" height="76" fill="#f4f4ee"/>
+<rect x="378" y="202" width="144" height="2" fill="#808078"/>
+<rect x="520" y="128" width="2" height="76" fill="#808078"/>
+<rect x="386" y="136" width="86" height="60" fill="#404040" stroke="#101010" stroke-width="2"/>
+<polygon points="395,142 463,142 463,145 466,145 466,187 463,187 463,190 395,190 395,187 392,187 392,145 395,145" fill="#0a0a0a" stroke="#333" stroke-width="2"/>
+<rect x="396" y="146" width="14" height="2" fill="#ffffff" opacity="0.22"/>
+<text x="429" y="162" fill="#ffe869" font-family="'GulimChe', '굴림체', 'Gulim', '굴림', 'Malgun Gothic', monospace" font-size="14" font-weight="bold" text-anchor="middle">큐버단 통신</text>
+<text x="429" y="182" fill="#ffffff" font-family="'GulimChe', '굴림체', 'Gulim', '굴림', 'Malgun Gothic', monospace" font-size="14" font-weight="bold" text-anchor="middle">다중작업</text>
+<rect x="480" y="140" width="38" height="18" fill="#b0b0a8" stroke="#555555" stroke-width="1"/>
+<rect x="486" y="148" width="26" height="3" fill="#101010"/>
+<rect x="480" y="162" width="38" height="18" fill="#b0b0a8" stroke="#555555" stroke-width="1"/>
+<rect x="486" y="170" width="26" height="3" fill="#101010"/>
+<rect x="486" y="184" width="4" height="4" fill="#55ff55" class="qyverdan-led-b"/>
+<rect x="500" y="190" width="18" height="2" fill="#808078"/>
+<rect x="500" y="194" width="18" height="2" fill="#808078"/>
+<rect x="500" y="198" width="18" height="2" fill="#808078"/>
+<rect x="544" y="212" width="26" height="26" fill="#202020" stroke="#101010" stroke-width="2"/>
+<rect x="551" y="212" width="12" height="9" fill="#c0c0c0" stroke="#555555" stroke-width="1"/>
+<rect x="548" y="226" width="18" height="9" fill="#f4efe0"/>
+<rect x="548" y="228" width="18" height="1" fill="#cc3333"/>
+<rect x="558" y="206" width="26" height="26" fill="#202020" stroke="#101010" stroke-width="2"/>
+<rect x="565" y="206" width="12" height="9" fill="#c0c0c0" stroke="#555555" stroke-width="1"/>
+<rect x="562" y="220" width="18" height="9" fill="#f4efe0"/>
+<rect x="562" y="222" width="18" height="1" fill="#cc3333"/>
+</svg>
+          </div>
+
+          <!-- Lower Blue Command Input & Terminal Log Area -->
+          <div class="qyverdan-terminal-area" id="qyverdan-terminal">
+            <div id="qyverdan-logs"></div>
+            <div class="qyverdan-cmd-row" id="qyverdan-prompt-row">
+              <span id="qyverdan-typed-text"></span><span class="qyverdan-block-cursor"></span>
+            </div>
+          </div>
+          <input type="text" id="qyverdan-hidden-input" autocomplete="off" spellcheck="false" />
+        </div>
+
+        <!-- 호스트 로그인 화면 (CONNECT 이후) -->
+        <div id="qyverdan-host"></div>
+
+        <!-- 환경설정 (Alt+P) -->
+        <div id="qyverdan-setup">
+          <div class="setup-win">
+            <div class="setup-title">환경 설정 (Alt+P / F2)</div>
+            <div class="setup-body">
+              <div class="setup-label">모뎀 포트 (MODEM_PORT)</div>
+              <div id="setup-ports"></div>
+              <div class="setup-info">통신 속도 : 57600 bps / N-8-1</div>
+            </div>
+            <div class="setup-foot">↑↓·1~4·클릭 선택 · Enter/재클릭 저장 · Esc 취소</div>
+          </div>
+        </div>
+
+        <!-- Bottom Classic Gray Status Bar -->
+        <div class="qyverdan-status-bar">
+          <div class="qyverdan-stat-group">
+            <div class="qyverdan-stat-cell" id="qyverdan-lang-mode">&lt;영문&gt;-2</div>
+            <div class="qyverdan-stat-cell">
+              <div class="qyverdan-led-box">
+                <div class="qyverdan-led on"></div>
+                <div class="qyverdan-led on"></div>
+              </div>
+            </div>
+            <div class="qyverdan-stat-cell" id="qyverdan-conn-status">연결 0:00</div>
+            <div class="qyverdan-stat-cell">KS5601 완성</div>
+            <div class="qyverdan-stat-cell" id="qyverdan-port-cell">1- 57600-N-8-1</div>
+          </div>
+          <div class="qyverdan-stat-group">
+            <div class="qyverdan-stat-cell">갈무리 끝</div>
+            <div class="qyverdan-stat-cell" id="qyverdan-clock">11:31:17</div>
+          </div>
+        </div>
+      </div>
+
+        </div>
+      </div>
+
+      <!-- 4. PARK.EXE Retro Parking View -->
+      <div id="park-view">
+        <img src="https://githubusercontent.com" alt="PARK.EXE Screen" />
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  const dosView = document.getElementById('dos-view');
+  const xdirView = document.getElementById('xdir-view');
+  const qyverdanView = document.getElementById('qyverdan-view');
+  const hiddenInput = document.getElementById('hidden-input');
+  const qyverdanHiddenInput = document.getElementById('qyverdan-hidden-input');
+
+  const leftColEl = document.getElementById('xdir-left-col');
+  const rightColEl = document.getElementById('xdir-right-col');
+  const pathLabelEl = document.getElementById('xdir-path-label');
+  const countInfoEl = document.getElementById('xdir-count-info');
+  const curItemEl = document.getElementById('xdir-cur-item');
+  const curDateEl = document.getElementById('xdir-cur-date');
+  const clockEl = document.getElementById('xdir-clock');
+
+  const tuiModal = document.getElementById('tui-modal');
+  const modalTitle = document.getElementById('modal-title');
+  const modalBody = document.getElementById('modal-body');
+
+  const qyverdanTerminal = document.getElementById('qyverdan-terminal');
+  const qyverdanLogs = document.getElementById('qyverdan-logs');
+  const qyverdanTypedText = document.getElementById('qyverdan-typed-text');
+  const qyverdanConnStatus = document.getElementById('qyverdan-conn-status');
+  const qyverdanClock = document.getElementById('qyverdan-clock');
+  const qyverdanLangMode = document.getElementById('qyverdan-lang-mode');
+  const qyverdanPortCell = document.getElementById('qyverdan-port-cell');
+  const dosErrorEl = document.getElementById('dos-error');
+  const hostView = document.getElementById('qyverdan-host');
+  const setupView = document.getElementById('qyverdan-setup');
+  const setupPortsEl = document.getElementById('setup-ports');
+  let isDosErrorOpen = false;
+  let dosErrorTimer = null;
+  let isFloppyPrompt = false, floppyBusy = false, floppyDrive = 'A';
+  dosErrorEl.addEventListener('click', () => { if (isDosErrorOpen && !isFloppyPrompt && !isQyverdanFixPrompt) closeModal(); });
+
+  // 모뎀 / 로그인 상태
+  const MODEM_REAL_PORT = 4;                 // 실제 모뎀이 연결된 포트(COM4)
+  const MODEM_FAIL_MSG = 'Modem not responding (Check COM port)';
+  let qyverdanModemPort = null;                  // NEX.CFG 의 MODEM_PORT 숫자
+  let qyverdanModemInit = false;                 // ATZ 로 초기화(OK) 되었는지
+  let qyverdanLoginStage = null;                 // null | 'intro' | 'id' | 'pw' | 'done'
+  let qyverdanLoginId = '';
+  let hostTypedEl = null;
+  let hostCursorEl = null;
+  let qyverdanSetupOpen = false;
+  let qyverdanSetupSel = 1;
+
+  let isBooting = false;
+  let typeAhead = null;                      // 부팅 중 입력된 키 버퍼 (프롬프트가 뜨면 재생)
+  let bootTimers = [];
+  let currentPath = 'C:\\';
+  let currentInput = '';
+  let promptSpan = null;
+
+  let isXdirOpen = false;
+  let isModalOpen = false;
+  let isXdirHelpOpen = false;
+
+  // =========================================================
+  // Memory Optimization & DOS Editor State
+  // =========================================================
+  let isMemoryOptimized = false;
+  let qyverdanFixed = false;        // Out of memory 에서 자동 수정(Y)을 선택하면 true → 이후 정상 실행
+  let isQyverdanFixPrompt = false;  // XDIR 의 Out of memory 창에서 Y/N 입력 대기 중
+  let qyverdanFixReady = false;     // Y/N 문구가 표시된 뒤에만 키 입력 처리
+  let dosFixAsk = false;        // 도스 프롬프트에서 Y/N 입력 대기 중
+  let isEditorOpen = false;
+  let editingItemRef = null;
+
+  const editorModal = document.getElementById('dos-editor-modal');
+  const editorFilename = document.getElementById('editor-filename');
+  const editorHintText = document.getElementById('editor-hint-text');
+  const editorTextarea = document.getElementById('dos-editor-textarea');
+  const editorCursorPos = document.getElementById('editor-cursor-pos');
+  const editorHelpBox = document.getElementById('editor-help-box');
+  const editorF2Label = document.getElementById('editor-f2-label');
+  // 편집기는 XDIR 화면(숨김 상태일 수 있음) 밖, CRT 화면 바로 아래로 옮겨 DOS 프롬프트에서도 표시되게 함
+  document.getElementById('screen-container').appendChild(editorModal);
+  let editorReturnToDos = false;   // 도스 프롬프트의 EDIT 로 열었으면 닫을 때 프롬프트로 복귀
+
+  // 도스 프롬프트에서 A: / D: 로 드라이브를 바꿀 때의 critical error (Abort, Retry, Fail?)
+  let dosCritical = null;          // { busy }
+
+  // =========================================================
+  // 실제 DOS 6.x 규칙에 맞춘 CONFIG.SYS / AUTOEXEC.BAT 분석
+  //  · UMB 사용 : DEVICE=HIMEM.SYS → DEVICE=EMM386.EXE NOEMS(또는 RAM) 순서로 로드 + DOS=UMB
+  //  · HMA 사용 : HIMEM.SYS 로드 + DOS=HIGH
+  //  · 'DOS=HIGH,UMB' 한 줄이든 'DOS=HIGH' / 'DOS=UMB' 두 줄이든 동일하게 인정
+  //  · TSR(MSCDEX, MOUSE)을 상위 메모리로 올리려면 LH(= LOADHIGH) 사용
+  //  · REM / ; / :: 주석 처리된 줄은 무시
+  // =========================================================
+  const HIGH_LOAD_TSRS = ['MSCDEX', 'MOUSE'];
+
+  function getSysText(name, ext) {
+    const it = dirRootItems.find(x => x.name === name && x.ext === ext);
+    return it ? it.content : '';
+  }
+
+  // 주석과 빈 줄을 뺀 실제 동작 줄만 반환
+  function activeDosLines(text) {
+    return text.split(/\r?\n/).map(l => l.trim()).filter(l => l && !/^@?\s*(REM(\s|$)|;|::)/i.test(l));
+  }
+
+  // EMM386.EXE 줄이 UMB 를 제공하는가 (NOEMS 또는 RAM 스위치 필요, 스위치가 없으면 EMS 만 제공)
+  function emmProvidesUmb(line) {
+    return /\s(NOEMS|RAM)(\s|=|$)/i.test(line);
+  }
+
+  // AUTOEXEC.BAT 한 줄 → { high: LH/LOADHIGH 여부, prog: 프로그램명(경로·확장자 제외) }
+  function parseBatCommand(line) {
+    let s = line.trim().replace(/^@\s*/, '');
+    if (!s || /^(REM(\s|$)|::)/i.test(s)) return null;
+    let high = false;
+    const m = s.match(/^(LH|LOADHIGH)\s+(.*)$/i);
+    if (m) {
+      high = true;
+      s = m[2];
+      while (/^\/[LS]/i.test(s)) s = s.replace(/^\/\S+\s*/, '');   // LH /L:1 /S prog
+    }
+    const token = (s.split(/\s+/)[0] || '').toUpperCase();
+    return { high, prog: token.split('\\').pop().replace(/\.(EXE|COM|BAT)$/, '') };
+  }
+
+  function analyzeDosConfig() {
+    const cfg = activeDosLines(getSysText('CONFIG', 'SYS')).map(l => l.toUpperCase());
+    const bat = getSysText('AUTOEXEC', 'BAT').split(/\r?\n/).map(parseBatCommand).filter(Boolean);
+
+    const himemIdx = cfg.findIndex(l => /^DEVICE\s*=\s*\S*HIMEM\.SYS(\s|$)/.test(l));
+    const emmIdx = cfg.findIndex(l => /^DEVICE\s*=\s*\S*EMM386\.EXE(\s|$)/.test(l));
+    let dosHigh = false, dosUmb = false;
+    cfg.forEach(l => {
+      const m = l.match(/^DOS\s*=\s*(.*)$/);
+      if (!m) return;
+      m[1].split(',').map(x => x.trim()).forEach(x => {
+        if (x === 'HIGH') dosHigh = true;
+        if (x === 'UMB') dosUmb = true;
+      });
+    });
+
+    const hasHimem = himemIdx >= 0;
+    const hasEmm386 = emmIdx >= 0;
+    const emmAfterHimem = hasHimem && hasEmm386 && emmIdx > himemIdx;   // EMM386 은 HIMEM 뒤에 와야 설치됨
+    const umbProvider = emmAfterHimem && emmProvidesUmb(cfg[emmIdx]);
+    const hmaOk = hasHimem && dosHigh;
+    const umbOk = umbProvider && dosUmb;
+    const lowTsrs = bat.filter(c => HIGH_LOAD_TSRS.includes(c.prog) && !c.high).map(c => c.prog);
+
+    return { hasHimem, hasEmm386, emmAfterHimem, umbProvider, dosHigh, dosUmb, hmaOk, umbOk, lowTsrs,
+             ok: hmaOk && umbOk && lowTsrs.length === 0 };
+  }
+
+  function evaluateMemoryConfig() {
+    return analyzeDosConfig().ok;
+  }
+
+  // 부팅 로그를 실제 CONFIG.SYS / AUTOEXEC.BAT 내용에서 생성 (파일을 고치면 부팅 화면도 달라짐)
+  // ※ HIMEM 의 'testing extended memory' 줄은 startBootSequence 에서 타이밍과 함께 따로 출력
+  function buildBootLog() {
+    const out = [];
+    const cfg = activeDosLines(getSysText('CONFIG', 'SYS'));
+    const st = analyzeDosConfig();
+
+    // ---- CONFIG.SYS 단계: 드라이버 배너 ----
+    const blocks = [];
+    let himemSeen = false, emmDone = false, cdDone = false, hbDone = false;
+    cfg.forEach(l => {                              // 실제 DOS 처럼 CONFIG.SYS 줄 순서대로 로드
+      if (/^DEVICE\s*=\s*\S*HIMEM\.SYS(\s|$)/i.test(l)) { himemSeen = true; return; }
+      if (/^DEVICE\s*=\s*\S*EMM386\.EXE(\s|$)/i.test(l)) {
+        if (!himemSeen || emmDone) return;          // HIMEM 이 없거나 뒤에 있으면 EMM386 은 설치되지 않음
+        emmDone = true;
+        const noEms = /\sNOEMS(\s|$)/i.test(l);
+        const umb = emmProvidesUmb(l);
+        blocks.push([
+          'QYVERVM Expanded Memory Manager 386  Version 4.49',
+          'Copyright QyverVM Corporation 1986, 1993',
+          '',
+          'Available expanded memory ......... ' + (noEms ? '0 KB' : '1024 KB'),
+          'LIM/EMS version ................... 4.0',
+          'Total upper memory available ...... ' + (umb ? '112 KB' : '0 KB'),
+          'Largest Upper Memory Block ........ ' + (umb ? '112 KB' : '0 KB'),
+          'Upper memory starting address ..... C800 H',
+          '',
+          'EMM386 Active.'
+        ]);
+        return;
+      }
+      if (/^DEVICE(HIGH)?\s*=\s*\S*HBIOS\.SYS(\s|$)/i.test(l) && !hbDone) {
+        hbDone = true;
+        blocks.push([
+          'QyverVM Hangeul BIOS (HBIOS) Version 3.20',
+          'Copyright (C) QyverVM Corp. 1991-1993. All rights reserved.',
+          'Hangeul video mode installed'
+        ]);
+        return;
+      }
+      if (/^DEVICE(HIGH)?\s*=\s*\S*PWD91X\.SYS/i.test(l) && !cdDone) {
+        cdDone = true;
+        const dn = (l.match(/\/D:(\S+)/i) || [])[1];
+        blocks.push([
+          'This driver is provided by Zorvynd Systems, Inc..',
+          'PWD-91X ATAPI CD-ROM device driver, Rev D91XV352',
+          '(C)Copyright Zorvynd Systems Inc. 1987-1997',
+          '  Device Name          : ' + (dn ? dn.toUpperCase() : 'PWCD001'),
+          '  Transfer Mode        : Programmed I/O',
+          '  Number of drives     : 1'
+        ]);
+      }
+    });
+    blocks.forEach((b, i) => { if (i) out.push(''); out.push(...b); });
+
+    // ---- AUTOEXEC.BAT 단계: ECHO 상태에 따라 명령어 에코 + 프로그램 출력 ----
+    let echoOn = true;
+    getSysText('AUTOEXEC', 'BAT').split(/\r?\n/).forEach(raw => {
+      let line = raw.trim();
+      if (!line) return;
+      const silent = line.startsWith('@');                 // @ 로 시작하면 해당 줄은 에코하지 않음
+      if (silent) line = line.slice(1).trim();
+      if (echoOn && !silent) { out.push(''); out.push('C:\\>' + line); }
+      if (/^ECHO\s+OFF$/i.test(line)) echoOn = false;
+      else if (/^ECHO\s+ON$/i.test(line)) echoOn = true;
+
+      const cmd = parseBatCommand(line);
+      if (!cmd) return;
+      if (cmd.prog === 'MSCDEX') {
+        const dm = line.match(/\/D:(\S+)/i);
+        out.push('MSCDEX Version 2.23',
+                 'Copyright (C) QyverVM Corp. 1986-1993. All rights reserved.',
+                 '     Drive D: = Driver ' + (dm ? dm[1].toUpperCase() : 'PWCD001') + ' unit 0');
+      } else if (cmd.prog === 'KFONT') {
+        out.push('KFONT Hangeul Font Loader Version 2.10',
+                 'KS5601 font loaded');
+      } else if (cmd.prog === 'MOUSE') {
+        out.push('QyverVM (R) Hangeul Mouse Driver Version 8.21H',
+                 'Copyright (C) QyverVM Corp. 1983-1992. All rights reserved.',
+                 'Mouse driver installed');
+      }
+    });
+    return out;
+  }
+
+  function setEditorHint(text, saved = false) {
+    editorHintText.textContent = text;
+    editorHintText.classList.toggle('saved', saved);
+  }
+
+  function openDosEditor(item) {
+    isEditorOpen = true;
+    editingItemRef = item;
+    editorFilename.textContent = `${item.name}.${item.ext}`;
+    editorF2Label.innerHTML = '<b>F2</b> 저장';
+    setEditorHint(item.hint || '');
+    editorHelpBox.style.display = 'none';
+    editorTextarea.value = item.content;
+    editorModal.style.display = 'flex';
+    editorTextarea.setSelectionRange(0, 0);
+    editorTextarea.scrollTop = 0;
+    editorTextarea.scrollLeft = 0;
+    updateEditorCursor();
+    setTimeout(() => { editorTextarea.focus(); updateEditorScroll(); }, 30);
+  }
+
+  // F2 : 편집한 내용 그대로 저장 (자동 수정 없음)
+  function saveDosEditor() {
+    if (!editingItemRef) return;
+    editingItemRef.content = editorTextarea.value;
+    isMemoryOptimized = evaluateMemoryConfig();
+    setEditorHint(editingItemRef.saveMsg || '저장했습니다.', true);
+    editorHelpBox.textContent = '';
+    editorHelpBox.style.display = 'none';
+    editorTextarea.focus();
+    updateEditorCursor();
+  }
+
+  function toggleEditorHelp() {
+    if (editorHelpBox.style.display === 'block') {
+      editorHelpBox.style.display = 'none';
+    } else {
+      const body = 'F2 : 저장\n' + ((editingItemRef && editingItemRef.hint) || '');
+      editorHelpBox.textContent = body + '\nEsc : 편집기 나가기\n\n[ F1 / Esc / 클릭 : 닫기 ]';
+      editorHelpBox.style.display = 'block';
+    }
+    editorTextarea.focus();
+  }
+
+  function closeDosEditor() {
+    isEditorOpen = false;
+    editingItemRef = null;
+    editorHelpBox.style.display = 'none';
+    editorModal.style.display = 'none';
+    if (editorReturnToDos) {          // 도스 프롬프트에서 EDIT 로 연 경우: 프롬프트로 복귀
+      editorReturnToDos = false;
+      createPrompt();
+    }
+  }
+
+  function updateEditorScroll() {
+    const t = editorTextarea;
+    const place = (id, prop, pos, max) => {
+      const thumb = document.getElementById(id);
+      const track = thumb.parentElement;
+      const room = (prop === 'top' ? track.clientHeight : track.clientWidth) - 16;
+      thumb.style[prop] = (max > 0 ? Math.round(room * Math.min(1, pos / max)) : 0) + 'px';
+    };
+    place('editor-vthumb', 'top', t.scrollTop, t.scrollHeight - t.clientHeight);
+    place('editor-hthumb', 'left', t.scrollLeft, t.scrollWidth - t.clientWidth);
+  }
+
+  function updateEditorCursor() {
+    const val = editorTextarea.value.substring(0, editorTextarea.selectionStart);
+    const lines = val.split('\n');
+    const lineNum = String(lines.length).padStart(5, '0');
+    const colNum = String(lines[lines.length - 1].length + 1).padStart(3, '0');
+    editorCursorPos.textContent = `${lineNum}:${colNum}`;
+    updateEditorScroll();
+  }
+
+  editorTextarea.addEventListener('keyup', updateEditorCursor);
+  editorTextarea.addEventListener('click', updateEditorCursor);
+  editorTextarea.addEventListener('input', () => {
+    editorHelpBox.style.display = 'none';
+    updateEditorCursor();
+  });
+  editorTextarea.addEventListener('scroll', updateEditorScroll);
+
+  // 상태줄·메뉴·스크롤 화살표 마우스 조작
+  editorModal.addEventListener('mousedown', e => {
+    if (e.target !== editorTextarea) e.preventDefault();   // 편집 커서 유지
+  });
+  editorModal.addEventListener('click', e => {
+    e.stopPropagation();
+    const el = e.target.closest('[data-editor-act]');
+    if (!el) return;
+    const act = el.dataset.editorAct;
+    if (act === 'save') saveDosEditor();
+    else if (act === 'close') closeDosEditor();
+    else if (act === 'help') toggleEditorHelp();
+    else if (act === 'up') editorTextarea.scrollTop -= 18;
+    else if (act === 'down') editorTextarea.scrollTop += 18;
+    else if (act === 'left') editorTextarea.scrollLeft -= 32;
+    else if (act === 'right') editorTextarea.scrollLeft += 32;
+  });
+
+  let isQyverdanOpen = false;
+  let qyverdanConnectedSeconds = 0;
+  let qyverdanTimerInterval = null;
+  let isQyverdanConnected = false;
+
+  // =========================================================
+  // Virtual Directory Structures
+  // =========================================================
+  const dirXdirItems = [
+    { name: '..', ext: '', type: 'updir', meta: '[ Up-Dir ] 97-10-06  11:19a', date: '97-10-06  11:19' },
+    { name: 'BBS', ext: 'TXT', type: 'doc', meta: '2,653 95-05-07   2:13a', date: '95-05-07   2:13', content: '=== RETRO BBS CONNECTION LIST ===\n1. QYVER-NET (큐버단 연구회) : ATDT 01234\nBaud Rate: 33600 bps (V.34)' },
+    { name: 'X', ext: 'CFG', type: 'sys', meta: '7,724 95-05-07   2:13a', date: '95-05-07   2:13', content: '[XDIR CONFIG]\nSortMode=EXT\nHighlightColor=RED\nViewer=XVIEW.EXE\nSoundCard=KVOZLUM_220' },
+    { name: 'X', ext: 'DOC', type: 'doc', meta: '70,976 95-05-07   2:13a', date: '95-05-07   2:13', content: 'XDIR v1.4 User Manual\nCopyright (C) 1995 Zorvynd Softworks.\n\nUse Arrow Keys to move cursor.\nPress ENTER on [ Up-Dir ] to browse C:\\*.* root directory.' },
+    { name: 'X', ext: 'EXE', type: 'exe', meta: '68,407 95-05-07   2:13a', date: '95-05-07   2:13', content: '[Binary Executable: X.EXE]\nXDIR Main Kernel Module is currently running.' },
+    { name: 'X', ext: 'HLP', type: 'sys', meta: '5,684 95-05-07   2:13a', date: '95-05-07   2:13', content: '=== KEYBOARD SHORTCUTS ===\nArrow Keys : Move Selection\nENTER      : Open Directory / View File\nESC / F10  : Exit to RETRO-DOS Prompt' },
+    { name: 'X', ext: 'ICO', type: 'sys', meta: '766 95-05-07   2:13a', date: '95-05-07   2:13', content: '[ClassicOS 3.1 Icon Resource 32x32 16-Color]' },
+    { name: 'X', ext: 'PIF', type: 'sys', meta: '545 95-05-07   2:13a', date: '95-05-07   2:13', content: '[Program Information File for ClassicOS 3.1]' },
+    { name: 'X-J', ext: 'HLP', type: 'sys', meta: '5,603 95-05-07   2:13a', date: '95-05-07   2:13', content: 'XDIR Extended Help Module J' },
+    { name: 'X-K', ext: 'HLP', type: 'sys', meta: '5,603 95-05-07   2:13a', date: '95-05-07   2:13', content: 'XDIR Korean Font Help Module K' },
+    { name: 'MAKE-ID', ext: 'DOC', type: 'doc', meta: '12,682 95-05-07   2:13a', date: '95-05-07   2:13', content: 'MAKE-ID Utility Documentation\nGenerates local station registration keys.' },
+    { name: 'MAKE-ID', ext: 'EXE', type: 'exe', meta: '22,051 95-05-07   2:13a', date: '95-05-07   2:13', content: 'Station ID Generator v1.0 - Ready.' },
+    { name: 'XCD', ext: 'BAT', type: 'bat', meta: '19 95-05-07   2:13a', date: '95-05-07   2:13', content: '@ECHO OFF\nC:\\XDIR\\XCD.EXE %1' },
+    { name: 'XCOPY', ext: 'DOC', type: 'doc', meta: '6,953 95-05-07   2:13a', date: '95-05-07   2:13', content: 'XCOPY High-Speed File Transfer Guide' },
+    { name: 'XCOPY', ext: 'EXE', type: 'exe', meta: '12,240 95-05-07   2:13a', date: '95-05-07   2:13', content: 'XCOPY v1.4 - Fast Extended Memory Buffer Copy' },
+    { name: 'XDIR', ext: 'BAT', type: 'bat', meta: '18 95-05-07   2:13a', date: '95-05-07   2:13', content: '@ECHO OFF\nC:\\XDIR\\X.EXE %1 %2' },
+    { name: 'XF', ext: 'DOC', type: 'doc', meta: '8,524 95-05-07   2:13a', date: '95-05-07   2:13', content: 'XF Quick File Finder Documentation' },
+    { name: 'XF', ext: 'EXE', type: 'exe', meta: '11,355 95-05-07   2:13a', date: '95-05-07   2:13', content: 'XF File Search Utility v1.2' },
+    { name: 'XFF', ext: 'DOC', type: 'doc', meta: '5,082 95-05-07   2:13a', date: '95-05-07   2:13', content: 'XFF Directory Tree Scanner Documentation' },
+
+    // Right Column
+    { name: 'XFF', ext: 'EXE', type: 'exe', meta: '11,721 95-05-07   2:13a', date: '95-05-07   2:13', content: 'XFF Fast Tree Builder v1.2' },
+    { name: 'XUPDATE', ext: 'DOC', type: 'doc', meta: '23,377 95-05-07   2:13a', date: '95-05-07   2:13', content: 'Release Notes v1.4:\n- Added red cursor bar\n- Added QYVERDAN terminal integration' },
+    { name: 'ORDER', ext: 'DOC', type: 'doc', meta: '1,608 95-05-07   2:13a', date: '95-05-07   2:13', content: 'Shareware Registration Form - Zorvynd Softworks' },
+    { name: 'QA', ext: 'DOC', type: 'doc', meta: '15,849 95-05-07   2:13a', date: '95-05-07   2:13', content: 'Frequently Asked Questions (Q&A)' },
+    { name: 'SAMPLE', ext: 'CFG', type: 'sys', meta: '8,577 95-05-07   2:13a', date: '95-05-07   2:13', content: '; Sample Configuration Template' },
+    { name: 'ZZ', ext: 'DOC', type: 'doc', meta: '18,525 95-05-07   2:13a', date: '95-05-07   2:13', content: 'ZZ Archive Compression Manager Manual' },
+    { name: 'ZZ', ext: 'EXE', type: 'exe', meta: '67,619 95-05-07   2:13a', date: '95-05-07   2:13', content: 'ZZ Archiver v2.01 (Supports .Z, .ARC, .LZH)' },
+    { name: 'X', ext: 'HIS', type: 'sys', meta: '22 97-10-30 11:28p', date: '97-10-30  11:28', content: 'C:\\XDIR\nC:\\QYVERDAN\nC:\\' },
+    { name: '[-A-]', ext: '', type: 'drive', meta: '', date: '97-10-30  11:30' },
+    { name: '[-C-]', ext: '', type: 'drive', meta: '', date: '97-10-30  11:30' },
+    { name: '[-D-]', ext: '', type: 'drive', meta: '', date: '97-10-30  11:30' }
+  ];
+
+  // Root Directory (C:\*.*)
+  const dirRootItems = [
+    { name: 'RETRODOS', ext: '', type: 'subdir', meta: '[ SubDir ] 97-04-07  10:28a', date: '97-04-07  10:28' },
+    { name: 'CDROM', ext: '', type: 'subdir', meta: '[ SubDir ] 97-04-07  10:28a', date: '97-04-07  10:28' },
+    { name: 'CLASSIC', ext: '', type: 'subdir', meta: '[ SubDir ] 97-04-10   1:53a', date: '97-04-10   1:53' },
+    { name: 'TEMP', ext: '', type: 'subdir', meta: '[ SubDir ] 97-04-08   7:02p', date: '97-04-08   7:02' },
+    { name: 'KFONT', ext: '', type: 'subdir', meta: '[ SubDir ] 97-04-08   7:06p', date: '97-04-08   7:06' },
+    { name: 'KVOZLUM', ext: '', type: 'subdir', meta: '[ SubDir ] 97-04-10  12:57a', date: '97-04-10  12:57' },
+    { name: 'GAME', ext: '', type: 'subdir', meta: '[ SubDir ] 97-06-22  11:37p', date: '97-06-22  11:37' },
+
+    // Right Column
+    { name: 'VYXMORA', ext: '', type: 'subdir', meta: '[ SubDir ] 97-10-02  10:38p', date: '97-10-02  10:38' },
+    { name: 'XDIR', ext: '', type: 'subdir', targetDir: 'XDIR', meta: '[ SubDir ] 97-10-06  11:19a', date: '97-10-06  11:19' },
+    { name: 'A2010', ext: '', type: 'subdir', meta: '[ SubDir ] 97-10-14  11:04p', date: '97-10-14  11:04' },
+    { name: 'QRELTAZ', ext: '', type: 'subdir', meta: '[ SubDir ] 97-10-14  11:06p', date: '97-10-14  11:06' },
+    { name: 'QYVERDAN', ext: '', type: 'subdir', targetDir: 'QYVERDAN', meta: '[ SubDir ] 97-10-17  10:42p', date: '97-10-17  10:42' },
+
+    // Real computer system files kept intact
+    { name: 'COMMAND', ext: 'COM', type: 'doc', meta: '54,645 94-05-31   7:22a', date: '94-05-31   7:22', content: '[System Command Interpreter - COMMAND.COM]' },
+    { name: 'PARK', ext: 'EXE', type: 'exe', launchPark: true, meta: '48,128 92-08-14   9:10a', date: '92-08-14   9:10' },
+    { name: 'WINA20', ext: '386', type: 'sys', meta: '9,349 94-05-31   7:22a', date: '94-05-31   7:22', content: '[386 Enhanced Mode Virtual Device Driver]' },
+    { name: 'CONFIG', ext: 'OLD', type: 'sys', meta: '91 97-04-07  10:28a', date: '97-04-07  10:28', content: 'DEVICE=C:\\RETRODOS\\HIMEM.SYS\nDEVICE=C:\\RETRODOS\\EMM386.EXE NOEMS\nDOS=HIGH,UMB\nFILES=40' },
+    { name: 'AUTOEXEC', ext: 'OLD', type: 'sys', meta: '145 97-04-07  10:28a', date: '97-04-07  10:28', content: '@ECHO OFF\nPROMPT $P$G\nPATH C:\\RETRODOS;C:\\XDIR;C:\\QYVERDAN' },
+    { name: 'CONFIG', ext: 'SYS', type: 'sys', meta: '171 97-10-06   8:42p', date: '97-10-06   8:42', editable: true, content: 'DEVICE=C:\\RETRODOS\\HIMEM.SYS\nDEVICE=C:\\RETRODOS\\EMM386.EXE NOEMS\nDEVICE=C:\\RETRODOS\\HBIOS.SYS\nFILES=40\nBUFFERS=20\nDEVICE=C:\\CDROM\\PWD91X.SYS /D:PWCD001\nLASTDRIVE=Z' },
+    { name: 'AUTOEXEC', ext: 'SYD', type: 'sys', meta: '355 97-04-10   1:54a', date: '97-04-10   1:54', content: 'SET BLASTER=A220 I5 D1 T4\nSET SOUND=C:\\KVOZLUM' },
+    { name: 'AUTOEXEC', ext: 'B~K', type: 'sys', meta: '259 97-04-10   1:30a', date: '97-04-10   1:30', content: '; Backup of AUTOEXEC.BAT' },
+    { name: 'CONFIG', ext: '000', type: 'sys', meta: '169 97-04-10   1:50a', date: '97-04-10   1:50', content: '; System Configuration Snapshot 000' },
+    { name: 'AUTOEXEC', ext: 'BAT', type: 'bat', meta: '247 97-10-06   8:11p', date: '97-10-06   8:11', editable: true, content: 'PATH C:\\RETRODOS\nSET KVOZLUM=A220 I5 D1 T4\nSET SOUND=C:\\KVOZLUM\nrem C:\\KVOZLUM\\KVZ-SET /M:12 /VOC:12 /CD:12 /FM:12 /LINE:12\nrem LH /L:0 C:\\RETRODOS\\SMARTDRV.EXE /X\nC:\\RETRODOS\\MSCDEX.EXE /D:PWCD001\nC:\\RETRODOS\\MOUSE.COM\nC:\\KFONT\\KFONT.COM' },
+    { name: 'CONFIG', ext: 'SYD', type: 'sys', meta: '213 97-04-10   1:54a', date: '97-04-10   1:54', content: '; Backup Configuration' },
+    { name: '[-A-]', ext: '', type: 'drive', meta: '', date: '97-10-30  11:30' },
+    { name: '[-C-]', ext: '', type: 'drive', meta: '', date: '97-10-30  11:30' },
+    { name: '[-D-]', ext: '', type: 'drive', meta: '', date: '97-10-30  11:30' }
+  ];
+
+  // QYVERDAN Directory (C:\QYVERDAN\*.*)
+  const dirqyverdanItems = [
+    { name: '..', ext: '', type: 'updir', meta: '[ Up-Dir ] 97-10-17  10:42p', date: '97-10-17  10:42' },
+    { name: 'QYVERDAN', ext: 'EXE', type: 'exe', launchQyverdan: true, meta: '142,880 95-08-15   4:20p', date: '95-08-15   4:20' },
+    { name: 'NEX', ext: 'CFG', type: 'sys', meta: '2,048 97-10-17  10:42p', date: '97-10-17  10:42', editable: true, editPath: 'C:\\QYVERDAN\\NEX.CFG', saveMsg: 'SAVED! (큐버단 통신 재실행 시 적용)', hint: '[모뎀 설정 힌트] 모뎀이 COM4 에 연결되어 있습니다. MODEM_PORT 를 COM4 로 맞춘 뒤 F2 로 저장하고, 큐버단 통신에서 ATZ 로 모뎀을 초기화하세요.', content: 'MODEM_PORT=COM1\nBAUD=57600\nHANGUL_CODE=KS5601\nANSI_COLOR=ON' },
+    { name: 'PHONE', ext: 'DIR', type: 'doc', meta: '4,120 97-10-17  10:40p', date: '97-10-17  10:40', content: '[QYVERDAN DIALING DIRECTORY]\n1. QYVER-NET (큐버단 연구회)  (ATDT 01234)' },
+    { name: 'CAPTURE', ext: 'LOG', type: 'doc', meta: '18,920 97-10-17  10:42p', date: '97-10-17  10:42', content: 'ATDT 01234\nCONNECT 33600/ARQ/V34\nWelcome to QYVER-NET (QyverdanNet) Online Service!' }
+  ];
+
+
+  // =========================================================
+  // 왼쪽 패널 가상 폴더: 폴더마다 후보 파일 중 2~5개만 랜덤으로 존재
+  // =========================================================
+  const VDIR_POOLS = {
+    RETRODOS: [
+      ['HIMEM','SYS',33_000,34_000,'[Extended Memory Manager - HIMEM.SYS]'],
+      ['EMM386','EXE',120_000,130_000,'[Expanded Memory Emulator - EMM386.EXE]'],
+      ['MSCDEX','EXE',25_000,26_000,'[CD-ROM Extensions - MSCDEX.EXE]'],
+      ['MOUSE','COM',56_000,57_000,'[Mouse Driver - MOUSE.COM]'],
+      ['SMARTDRV','EXE',42_000,43_000,'[Disk Cache - SMARTDRV.EXE]'],
+      ['HBIOS','SYS',8_000,9_500,'[Hangul BIOS Driver - HBIOS.SYS]'],
+      ['README','TXT',1_200,3_000,'RETRO-DOS 6.22 System Files\nDo not delete this directory.']
+    ],
+    CDROM: [
+      ['PWD91X','SYS',12_000,14_000,'[CD-ROM Device Driver - PWD91X.SYS]'],
+      ['INSTALL','EXE',30_000,40_000,'CD-ROM Driver Installer v2.1'],
+      ['CDPLAY','EXE',24_000,30_000,'CD Player v1.3 - Audio CD Utility'],
+      ['README','TXT',900,2_000,'PWD-91X CD-ROM Drive Driver\nUse: DEVICE=C:\\CDROM\\PWD91X.SYS /D:PWCD001'],
+      ['CDROM','INI',200,500,'[CDROM]\nDrive=D:\nSpeed=8X']
+    ],
+    CLASSIC: [
+      ['CLASSIC','EXE',210_000,260_000,'ClassicOS 3.1 Shell'],
+      ['CLASSIC','INI',2_000,5_000,'[ClassicOS]\nShell=CLASSIC.EXE\nColorScheme=Standard'],
+      ['SYSTEM','DAT',90_000,120_000,'[ClassicOS System Registry Data]'],
+      ['WIN','COM',20_000,25_000,'[ClassicOS Launcher - WIN.COM]'],
+      ['SETUP','TXT',1_500,4_000,'ClassicOS 3.1 Setup Notes\nRequires 386 Enhanced Mode.'],
+      ['DESKTOP','CFG',500,1_200,'[Desktop]\nWallpaper=NONE\nPattern=GRAY']
+    ],
+    TEMP: [
+      ['~DF1A2B','TMP',1_024,60_000,'[Temporary File]'],
+      ['~DF9C40','TMP',1_024,60_000,'[Temporary File]'],
+      ['SWAPFILE','000',4_000,80_000,'[Swap File Fragment]'],
+      ['UNDO','TMP',2_000,30_000,'[Undo Buffer]'],
+      ['SCANDISK','LOG',800,3_000,'SCANDISK Report\nNo errors found on drive C:.'],
+      ['DOS4','TMP',500,5_000,'[Temporary File]']
+    ],
+    KFONT: [
+      ['KFONT','COM',9_000,12_000,'[Korean Font TSR - KFONT.COM]'],
+      ['HANGUL','FNT',90_000,110_000,'[Hangul Bitmap Font 16x16]'],
+      ['HANJA','FNT',160_000,200_000,'[Hanja Bitmap Font 16x16]'],
+      ['KFONT','CFG',100,400,'FONT=HANGUL.FNT\nHANJA=HANJA.FNT'],
+      ['KFONT','DOC',4_000,9_000,'KFONT User Manual\nLoads Korean fonts into the video card.']
+    ],
+    KVOZLUM: [
+      ['KVZ-SET','EXE',18_000,24_000,'Kvozlum Mixer Setup v1.2'],
+      ['KVZ-DIAG','EXE',30_000,40_000,'Kvozlum Diagnostics v1.0'],
+      ['KVOZLUM','SYS',15_000,18_000,'[Kvozlum Sound Card Driver]'],
+      ['MIDI','DRV',20_000,28_000,'[FM/MIDI Driver]'],
+      ['README','TXT',1_500,3_500,'Kvozlum Sound Card\nSET BLASTER=A220 I5 D1 T4'],
+      ['TEST','VOC',60_000,120_000,'[Voice Sample File]']
+    ],
+    VYXMORA: [
+      ['VYXMORA','EXE',90_000,120_000,'VYXMORA - Module Music Player v2.3'],
+      ['VYXMORA','CFG',300,900,'[VYXMORA]\nSoundCard=KVOZLUM\nPort=220\nIRQ=5\nDMA=1\nMixRate=44100'],
+      ['VYXMORA','DOC',6_000,14_000,'VYXMORA Manual\nPlays MOD / S3M / XM / IT module files.'],
+      ['DEMO','MOD',60_000,180_000,'[Tracker Module File]'],
+      ['DRQNTEK','XM',150_000,400_000,'[Extended Module File]'],
+      ['PLAYLIST','LST',100,600,'DEMO.MOD\nDRQNTEK.XM'],
+      ['VYXMORA','HLP',4_000,9_000,'=== VYXMORA KEYS ===\nSPACE : Pause\n+ / - : Volume\nESC : Quit']
+    ],
+    A2010: [
+      ['A2010','EXE',70_000,150_000,'A2010 Main Program v1.0'],
+      ['A2010','DAT',200_000,600_000,'[A2010 Data File]'],
+      ['A2010','CFG',200,800,'[A2010]\nVideoMode=VGA\nSound=ON'],
+      ['README','TXT',1_000,3_000,'A2010\nSee A2010.CFG for options.'],
+      ['SETUP','EXE',25_000,40_000,'A2010 Setup Utility'],
+      ['SAVE','000',500,3_000,'[Save Slot 000]']
+    ],
+    QRELTAZ: [
+      ['QRELTAZ','EXE',120_000,220_000,'QRELTAZ - Action Game v0.9'],
+      ['QRELTAZ','DAT',300_000,900_000,'[QRELTAZ Game Data]'],
+      ['QRELTAZ','CFG',150,500,'[QRELTAZ]\nDifficulty=NORMAL\nControl=KEYBOARD'],
+      ['STORY','TXT',2_000,6_000,'QRELTAZ - Prologue\nThe colony ship lost contact with Earth in 2010...'],
+      ['SCORE','DAT',100,400,'[High Score Table]'],
+      ['QRELTAZ','SAV',800,3_000,'[Saved Game]']
+    ],
+    GAME: [
+      ['SKYFIRE','EXE',180_000,260_000,'SKYFIRE - Shooting Game v1.1'],
+      ['SKYFIRE','DAT',400_000,800_000,'[SKYFIRE Game Data]'],
+      ['BLQXTRA','EXE',60_000,90_000,'BLQXTRA - Block Puzzle'],
+      ['BLQXTRA','SCR',200,600,'[High Score Table]'],
+      ['GRELNOK','EXE',40_000,70_000,'GRELNOK - Logic Puzzle'],
+      ['GAME','TXT',1_000,2_500,'Game Folder\nSKYFIRE / BLQXTRA / GRELNOK'],
+      ['HISCORE','DAT',100,400,'[High Score Data]']
+    ]
+  };
+
+  const VDIRS = {};
+  (function buildVirtualDirs() {
+    const rnd = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
+    const fmt = n => n.toLocaleString('en-US');
+    const typeOf = ext => (/^(EXE|COM)$/.test(ext) ? 'exe' : ext === 'BAT' ? 'bat' : /^(DOC|TXT|LOG|DIR)$/.test(ext) ? 'doc' : 'sys');
+    Object.keys(VDIR_POOLS).forEach(name => {
+      const folder = dirRootItems.find(x => x.name === name && x.type === 'subdir');
+      if (!folder) return;
+      const dm = folder.meta.match(/(\d\d-\d\d-\d\d)\s+(\d{1,2}:\d\d[ap])\s*$/) || [];
+      const fdate = dm[1] || '97-10-30';
+      const pool = VDIR_POOLS[name].slice();
+      for (let i = pool.length - 1; i > 0; i--) { const j = rnd(0, i); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+      const picked = pool.slice(0, rnd(2, Math.min(5, pool.length)))
+        .sort((a, b) => (a[0] + '.' + a[1]).localeCompare(b[0] + '.' + b[1]));
+      const items = [{ name: '..', ext: '', type: 'updir', meta: folder.meta.replace('[ SubDir ]', '[ Up-Dir ]'), date: folder.date }];
+      picked.forEach(([n, e, lo, hi, content]) => {
+        const hh = rnd(1, 12), mm = String(rnd(0, 59)).padStart(2, '0'), ap = Math.random() < 0.5 ? 'a' : 'p';
+        const tm = String(hh).padStart(2, ' ') + ':' + mm;
+        items.push({
+          name: n, ext: e, type: typeOf(e),
+          meta: fmt(rnd(lo, hi)) + ' ' + fdate + '  ' + tm + ap,
+          date: fdate + '  ' + tm,
+          content
+        });
+      });
+      VDIRS[name] = items;
+    });
+  })();
+
+  let activeDirKey = 'XDIR';
+  let activeItems = dirXdirItems;
+  let selectedIndex = 0;
+  const leftLimit = () => (activeDirKey === 'ROOT' ? 7 : 19);
+
+  // =========================================================
+  // 4. PARK.EXE Retro Parking & Shutdown Sequence
+  // =========================================================
+  const parkView = document.getElementById('park-view');
+  let isParkOpen = false;
+  let parkTimer = null;
+
+  function openParkScreen() {
+    if (isParkOpen) return;
+    isParkOpen = true;
+    isXdirOpen = false;
+    isModalOpen = false;
+    isQyverdanOpen = false;
+    if (typeof abortDialing === 'function') abortDialing();
+    if (typeof qyverdanTimerInterval !== 'undefined' && qyverdanTimerInterval) {
+      clearInterval(qyverdanTimerInterval);
+    }
+    tuiModal.style.display = 'none';
+    dosView.style.display = 'none';
+    xdirView.style.display = 'none';
+    qyverdanView.style.display = 'none';
+    parkView.style.display = 'flex';
+
+    if (parkTimer) clearTimeout(parkTimer);
+    parkTimer = setTimeout(() => {
+      try {
+        window.open('', '_self');
+        window.close();
+      } catch (e) {}
+
+      setTimeout(() => {
+        try {
+          window.location.replace('about:blank');
+        } catch (e) {}
+        document.documentElement.innerHTML = '';
+        document.body.style.backgroundColor = '#000000';
+        document.body.style.margin = '0';
+      }, 150);
+    }, 5000);
+  }
+
+  // =========================================================
+  // 1. Boot Sequence (Fictionalized Retro-DOS)
+  // =========================================================
+  function clearBootTimers() {
+    bootTimers.forEach(t => clearTimeout(t));
+    bootTimers = [];
+  }
+
+  function appendDosLine(text, className = '') {
+    const div = document.createElement('div');
+    div.className = 'dos-line ' + className;
+    div.textContent = text;
+    dosView.appendChild(div);
+    dosView.scrollTop = dosView.scrollHeight;
+    return div;
+  }
+
+  // 부팅 후 프롬프트 바로 위에 표시되는 입력 힌트
+  function appendDosHint() {
+    appendDosLine('cd xdir 및 xdir를 입력하세요.');
+    appendDosLine('qyverdan 폴더로 이동한 후 qyverdan.exe를 실행하세요.');
+  }
+
+  function startBootSequence() {
+    isMemoryOptimized = evaluateMemoryConfig();
+    clearBootTimers();
+    abortDialing();          // 접속 시도/모뎀 소리/자동 이동 타이머 정리
+    resetQyverdanOverlays();
+    dosCritical = null;
+    if (isEditorOpen) { editorReturnToDos = false; closeDosEditor(); }
+    closeModal();
+    isQyverdanConnected = false;
+    if (qyverdanTimerInterval) clearInterval(qyverdanTimerInterval);
+    isBooting = true;
+    isPaging = false;
+    pagerQueue = [];
+    typeAhead = [];
+    isXdirOpen = false;
+    isModalOpen = false;
+    isQyverdanOpen = false;
+    tuiModal.style.display = 'none';
+    xdirView.style.display = 'none';
+    qyverdanView.style.display = 'none';
+    dosView.style.display = 'block';
+    dosView.innerHTML = '';
+    currentPath = 'C:\\';
+    currentInput = '';
+
+    const startLine = appendDosLine('Starting RETRO-DOS...');
+    const cursor = document.createElement('span');
+    cursor.className = 'cursor-block';
+    startLine.appendChild(cursor);
+
+    bootTimers.push(setTimeout(() => {
+      cursor.remove();
+      appendDosLine('');
+      const st = analyzeDosConfig();
+
+      const finishBoot = () => {
+        appendDosHint();
+        bootTimers.push(setTimeout(() => {
+          isBooting = false;
+          createPrompt();
+          flushTypeAhead();
+        }, 180));
+      };
+
+      const printBootLog = () => {
+        const lines = buildBootLog();
+        if (lines.length === 0) { finishBoot(); return; }
+        lines.forEach((line, idx) => {
+          bootTimers.push(setTimeout(() => {
+            appendDosLine(line);
+            if (idx === lines.length - 1) finishBoot();
+          }, (idx + 1) * 95));
+        });
+      };
+
+      // HIMEM.SYS 가 CONFIG.SYS 에 없으면 실제 DOS 처럼 testing 메시지 자체가 나오지 않음
+      if (!st.hasHimem) { printBootLog(); return; }
+
+      const memLine = appendDosLine('HIMEM is testing extended memory...');
+      const memCursor = document.createElement('span');
+      memCursor.className = 'cursor-block';
+      memLine.appendChild(memCursor);
+
+      bootTimers.push(setTimeout(() => {
+        memCursor.remove();
+        memLine.textContent = 'HIMEM is testing extended memory...done.';
+        appendDosLine('');
+        printBootLog();
+      }, 900));
+    }, 1300));
+  }
+
+  function createPrompt(noPath = false) {
+    const row = document.createElement('div');
+    row.className = 'dos-line prompt-row';
+    const pathEl = document.createElement('span');
+    pathEl.textContent = noPath ? '' : currentPath + '>';
+    promptSpan = document.createElement('span');
+    promptSpan.textContent = '';
+    const cursor = document.createElement('span');
+    cursor.className = 'cursor-block';
+
+    row.appendChild(pathEl);
+    row.appendChild(promptSpan);
+    row.appendChild(cursor);
+    dosView.appendChild(row);
+    dosView.scrollTop = dosView.scrollHeight;
+    currentInput = '';
+    hiddenInput.focus();
+  }
+
+  // 부팅 중 눌린 키를 실제 DOS 의 type-ahead 버퍼처럼 보관했다가 프롬프트가 뜨면 입력
+  function flushTypeAhead() {
+    const buf = typeAhead;
+    typeAhead = null;
+    if (!buf) return;
+    for (const k of buf) {
+      if (isBooting || isXdirOpen || isQyverdanOpen) break;
+      if (k === '\b') {
+        hiddenInput.value = hiddenInput.value.slice(0, -1);
+      } else if (k === '\n') {
+        const cmd = hiddenInput.value;
+        hiddenInput.value = '';
+        currentInput = '';
+        handleDosCommand(cmd);
+        continue;
+      } else {
+        hiddenInput.value += k;
+      }
+      syncDosInput();
+    }
+  }
+
+  // =========================================================
+  // DOS 내부 명령: DIR (/P /W /B /A /O, 경로·와일드카드), TYPE, DATE, TIME, VOL, ECHO, PATH, SET, HELP
+  // 목록은 XDIR 와 같은 디렉터리 데이터(dirRootItems 등)에서 생성
+  // =========================================================
+  const DOS_VOL = ' Volume in drive C is RETRO_DISK';
+  const DOS_SERIAL = ' Volume Serial Number is 3F2A-91C4';
+  const DOS_FREE_BYTES = 218497024;
+  const DOS_DIR_DATA = { 'C:\\': () => dirRootItems, 'C:\\XDIR': () => dirXdirItems, 'C:\\QYVERDAN': () => dirqyverdanItems };
+  Object.keys(VDIRS).forEach(k => { DOS_DIR_DATA['C:\\' + k] = () => VDIRS[k]; });
+  const fmtNum = n => n.toLocaleString('en-US');
+  let isPaging = false, pagerQueue = [];
+
+  // 출력 + 프롬프트. paged 이면 23줄마다 'Press any key to continue . . .'
+  function dosOutput(lines, paged) {
+    pagerQueue = lines.slice();
+    pagerNext(paged);
+  }
+  function pagerNext(paged = true) {
+    let n = 0;
+    while (pagerQueue.length && (!paged || n < 23)) { appendDosLine(pagerQueue.shift()); n++; }
+    if (pagerQueue.length) {
+      isPaging = true;
+      appendDosLine('Press any key to continue . . .');
+    } else {
+      isPaging = false;
+      createPrompt();
+    }
+  }
+
+  function absDosDir(p) {
+    p = p.replace(/\//g, '\\').toUpperCase();
+    if (p === '' || p === '.' || p === 'C:') return currentPath;
+    if (p === '..') return 'C:\\';
+    let a = /^C:\\/.test(p) ? p : p[0] === '\\' ? 'C:' + p : (currentPath === 'C:\\' ? 'C:\\' : currentPath + '\\') + p;
+    if (a.length > 3) a = a.replace(/\\+$/, '');
+    return DOS_DIR_DATA[a] ? a : null;
+  }
+
+  // 'dir', 'C:\XDIR', 'X*.EXE', 'C:\XDIR\*.EXE' → { dir, pat, isDir }
+  function splitDosArg(arg) {
+    if (arg !== '' && absDosDir(arg) !== null) return { dir: absDosDir(arg), pat: '*.*', isDir: true };
+    const a = arg.replace(/\//g, '\\');
+    const i = a.lastIndexOf('\\');
+    let dp = i >= 0 ? a.slice(0, i) : '';
+    const fp = i >= 0 ? a.slice(i + 1) : a;
+    if (i === 0 || /^[A-Z]:$/i.test(dp)) dp += '\\';
+    return { dir: absDosDir(dp), pat: fp || '*.*', isDir: false };
+  }
+
+  function dosEntries(dir, pat) {
+    const rx = s => new RegExp('^' + s.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.') + '$');
+    const [np, ep0] = pat.split('.');
+    const ep = ep0 === undefined ? (/[*?]/.test(np) ? '*' : '') : ep0;
+    const nre = rx(np), ere = rx(ep);
+    const parse = it => {
+      const m = (it.meta || '').match(/(\d\d-\d\d-\d\d)\s+(\d{1,2}:\d\d[ap])\s*$/);
+      const sz = parseInt((it.meta || '').split(' ')[0].replace(/,/g, ''), 10);
+      return { name: it.name, ext: it.ext, dir: it.type === 'subdir', size: it.type === 'subdir' || isNaN(sz) ? 0 : sz,
+               date: m ? m[1] : '97-10-30', time: m ? m[2] : '12:00a' };
+    };
+    const data = DOS_DIR_DATA[dir]();
+    let list = data.filter(it => it.type !== 'drive' && it.type !== 'updir' && nre.test(it.name) && ere.test(it.ext)).map(parse);
+    if (dir !== 'C:\\' && /^\*(\.\*)?$/.test(pat)) {
+      const up = data.find(it => it.type === 'updir');
+      const d = up ? parse(up) : { date: '97-10-30', time: '12:00a' };
+      list = [{ name: '.', ext: '', dir: true, size: 0, date: d.date, time: d.time },
+              { name: '..', ext: '', dir: true, size: 0, date: d.date, time: d.time }].concat(list);
+    }
+    return list;
+  }
+
+  function sortDos(list, order) {
+    const keys = []; let neg = false;
+    order.split('').forEach(c => { if (c === '-') neg = true; else { keys.push([c, neg]); neg = false; } });
+    const val = { N: e => e.name, E: e => e.ext, S: e => e.size, D: e => e.date, G: e => (e.dir ? 0 : 1) };
+    return list.slice().sort((a, b) => {
+      for (const [c, n] of keys) {
+        const f = val[c]; if (!f) continue;
+        const x = f(a), y = f(b);
+        if (x < y) return n ? 1 : -1;
+        if (x > y) return n ? -1 : 1;
+      }
+      return 0;
+    });
+  }
+
+  const dosFileName = e => e.name + (e.ext ? '.' + e.ext : '');
+  function fmtDirLine(e) {
+    const base = e.name.padEnd(8) + ' ' + e.ext.padEnd(3);
+    const mid = e.dir ? base + ' <DIR>' : base + fmtNum(e.size).padStart(14);
+    return mid.padEnd(27) + e.date + '  ' + e.time.padStart(6);
+  }
+
+  const DOS_DIR_HELP = [
+    'Displays a list of files and subdirectories in a directory.', '',
+    'DIR [drive:][path][filename] [/P] [/W] [/B] [/A[:]attributes] [/O[[:]sortorder]]', '',
+    '  /P   Pauses after each screenful of information.',
+    '  /W   Uses wide list format.',
+    '  /B   Uses bare format (no heading information or summary).',
+    '  /A:D Displays directories only (/A:-D displays files only).',
+    '  /O   Lists files in sorted order. N name, E extension, S size, D date,',
+    '       G group directories first, - prefix reverses the order.', ''
+  ];
+
+  function runDir(rest) {
+    const flags = [];
+    const arg = rest.replace(/\/([A-Z][:A-Z-]*)/gi, (m, f) => { flags.push(f.toUpperCase()); return ' '; }).trim();
+    const has = c => flags.some(f => f[0] === c);
+    const r = splitDosArg(arg.toUpperCase());
+    if (r.dir === null) return ['Invalid directory'];
+    let list = dosEntries(r.dir, r.pat);
+    const af = flags.find(f => f[0] === 'A');
+    if (af) {
+      const t = af.replace(/^A:?/, '');
+      if (t === 'D') list = list.filter(e => e.dir);
+      else if (t === '-D') list = list.filter(e => !e.dir);
+    }
+    const of = flags.find(f => f[0] === 'O');
+    if (of) list = sortDos(list, of.slice(1).replace(/^:/, '') || 'GN');
+    if (has('B')) {
+      const names = list.filter(e => e.name[0] !== '.').map(dosFileName);
+      return names.length ? names : ['File not found'];
+    }
+    const out = ['', DOS_VOL, DOS_SERIAL, ' Directory of ' + r.dir, ''];
+    if (!list.length) { out.push('File not found'); return out; }
+    if (has('W')) {
+      const nm = e => (e.dir ? '[' + e.name + ']' : dosFileName(e));
+      for (let i = 0; i < list.length; i += 5) out.push(list.slice(i, i + 5).map(e => nm(e).padEnd(16)).join('').trimEnd());
+    } else {
+      list.forEach(e => out.push(fmtDirLine(e)));
+    }
+    const files = list.filter(e => !e.dir), dirs = list.filter(e => e.dir);
+    out.push(String(files.length).padStart(9) + ' file(s)' + fmtNum(files.reduce((s, e) => s + e.size, 0)).padStart(15) + ' bytes');
+    out.push(String(dirs.length).padStart(9) + ' dir(s)' + fmtNum(DOS_FREE_BYTES).padStart(16) + ' bytes free');
+    out.push('');
+    return out;
+  }
+
+  function runType(arg) {
+    arg = arg.trim().toUpperCase();
+    if (!arg) return ['Required parameter missing'];
+    const notFound = ['File not found - ' + arg];
+    const r = splitDosArg(arg);
+    if (r.isDir) return ['Access denied'];
+    if (r.dir === null || /[*?]/.test(r.pat)) return notFound;
+    const [n, e = ''] = r.pat.split('.');
+    const it = DOS_DIR_DATA[r.dir]().find(x => x.name === n && x.ext === e && x.type !== 'drive' && x.type !== 'updir');
+    if (!it) return notFound;
+    if (it.type === 'subdir') return ['Access denied'];
+    if (it.type === 'exe') return ['MZ'];
+    return it.content ? it.content.split('\n') : [];
+  }
+
+  // AUTOEXEC.BAT 에서 읽은 환경 변수 (PATH / SET)
+  function dosEnvLines() {
+    const act = activeDosLines(getSysText('AUTOEXEC', 'BAT')).map(l => l.replace(/^@\s*/, ''));
+    const paths = act.filter(l => /^PATH[ =]/i.test(l));
+    const out = ['COMSPEC=C:\\COMMAND.COM'];
+    if (paths.length) out.push('PATH=' + paths[paths.length - 1].replace(/^PATH\s*=?\s*/i, '').toUpperCase());
+    out.push('PROMPT=$P$G');
+    act.forEach(l => {
+      const m = l.match(/^SET\s+([^=\s]+)\s*=\s*(.*)$/i);
+      if (m) out.push(m[1].toUpperCase() + '=' + m[2]);
+    });
+    return out;
+  }
+
+  // ---- 프로그램 실행 (COM / EXE / BAT): 편집기가 아니라 실행 결과를 보여 줌 ----
+  const isDosExecutable = it => /^(COM|EXE|BAT)$/.test(it.ext);
+
+  function findDosProgram(token) {
+    const t = token.toUpperCase();
+    if (!t || /[*?]/.test(t)) return null;
+    const r = splitDosArg(t);
+    if (r.isDir || r.dir === null) return null;
+    const [n, e] = r.pat.split('.');
+    return DOS_DIR_DATA[r.dir]().find(x => x.name === n && isDosExecutable(x) && (e === undefined || x.ext === e)) || null;
+  }
+
+  function dosRunLines(it) {
+    if (it.name === 'COMMAND') return ['RETRO-DOS Version 6.22 [ClassicOS 3.1 Host]'];
+    if (it.name === 'X' && it.ext === 'EXE') return ['XDIR is already loaded.'];
+    if (it.ext === 'BAT') {
+      const out = []; let echo = true;
+      (it.content || '').split('\n').forEach(raw => {
+        let line = raw.trim().replace(/%\d/g, '').trim();
+        if (!line) return;
+        const silent = line[0] === '@';
+        if (silent) line = line.slice(1).trim();
+        if (/^REM(\s|$)/i.test(line)) { if (echo && !silent) out.push('C:\\>' + line); return; }
+        if (echo && !silent) out.push('', 'C:\\>' + line);
+        if (/^ECHO\s+OFF$/i.test(line)) { echo = false; return; }
+        if (/^(SET|PATH|PROMPT)(\s|=|$)/i.test(line)) return;   // 환경 설정 명령은 출력 없음
+        const prog = findDosProgram(line.split(/\s+/)[0]);
+        out.push(...(prog ? dosRunLines(prog) : ['Bad command or file name']));
+      });
+      return out;
+    }
+    const banner = (it.content || it.name + '.' + it.ext).split('\n')[0];
+    return [banner, '', 'Usage: ' + it.name + ' [options]      (' + it.name + ' /? for help)'];
+  }
+
+  function dosCriticalAsk(drive) {
+    appendDosLine('Not ready reading drive ' + drive);
+    const q = appendDosLine('Abort, Retry, Fail?');
+    const cur = document.createElement('span');
+    cur.className = 'cursor-block';
+    q.appendChild(cur);
+    dosCritical.drive = drive;
+  }
+
+  function dosCriticalKey(e) {
+    if (!dosCritical || dosCritical.busy || !/^Key[ARF]$/.test(e.code || '')) return;   // 그 밖의 키는 무시
+    const k = e.code.charAt(3);
+    const q = dosView.lastElementChild;
+    const cur = q && q.querySelector('.cursor-block');
+    if (cur) cur.remove();
+    if (q) q.textContent += k;
+    if (k === 'R') {                                   // 재시도: 잠시 읽다가 같은 오류 반복
+      dosCritical.busy = true;
+      bootTimers.push(setTimeout(() => {
+        if (!dosCritical) return;
+        dosCritical.busy = false;
+        dosCriticalAsk(dosCritical.drive);
+      }, 700));
+      return;
+    }
+    dosCritical = null;                                // Abort / Fail → 프롬프트로 복귀
+    createPrompt();
+  }
+
+  function handleDosCommand(rawCmd) {
+    const cmd = rawCmd.trim();
+    const upper = cmd.toUpperCase();
+
+    if (promptSpan && promptSpan.parentElement) {
+      const oldCursor = promptSpan.parentElement.querySelector('.cursor-block');
+      if (oldCursor) oldCursor.remove();
+    }
+
+    if (dosFixAsk) {
+      if (upper === 'Y') {
+        dosFixAsk = false;
+        qyverdanFixed = true;
+        openqyverdan();
+      } else if (upper === 'N') {
+        dosFixAsk = false;
+        createPrompt();
+      } else {
+        appendDosLine('자동으로 수정해드릴까요? (Y,N)');
+        createPrompt(true);
+      }
+      return;
+    }
+
+    if (upper === '') {
+      createPrompt();
+      return;
+    }
+
+    if (upper === 'CLS') {
+      dosView.innerHTML = '';
+      createPrompt();
+      return;
+    }
+
+    if (upper === 'REBOOT') {
+      startBootSequence();
+      return;
+    }
+
+    if (upper === 'VER') {
+      appendDosLine('');
+      appendDosLine('RETRO-DOS Version 6.22 [ClassicOS 3.1 Host]');
+      appendDosLine('');
+      createPrompt();
+      return;
+    }
+
+    // 드라이브 변경 (A: B: C: D: ...)
+    const drv = upper.match(/^([A-Z]):$/);
+    if (drv) {
+      const d = drv[1];
+      if (d === 'C') { createPrompt(); return; }
+      if (d === 'A' || d === 'D') {            // 디스크 없는 플로피 / CD-ROM
+        dosCritical = { busy: false };
+        dosCriticalAsk(d);
+        return;
+      }
+      appendDosLine('Invalid drive specification');
+      createPrompt();
+      return;
+    }
+
+    // EDIT [경로]파일명 : XDIR 을 거치지 않고 바로 편집기 열기
+    if (/^EDIT(\s|$)/.test(upper)) {
+      const arg = upper.slice(4).trim();
+      if (!arg) {
+        dosOutput(['Usage: EDIT [drive:][path]filename'], false);
+        return;
+      }
+      const r = splitDosArg(arg);
+      let item = null;
+      if (r.dir !== null && !r.isDir && !/[*?]/.test(r.pat)) {
+        const [n, e = ''] = r.pat.split('.');
+        item = DOS_DIR_DATA[r.dir]().find(x => x.name === n && x.ext === e && !['drive', 'updir', 'subdir'].includes(x.type)) || null;
+      }
+      if (!item) { dosOutput(['File not found - ' + arg], false); return; }
+      if (item.ext === 'EXE' || item.ext === 'COM') { dosOutput(['Cannot edit binary file - ' + arg], false); return; }
+      if (item.content === undefined) {
+        const fullName = item.ext ? `${item.name}.${item.ext}` : item.name;
+        item.content = `File: ${fullName}\nSize & Date: ${item.meta}\n\n[Standard RETRO-DOS Binary/Data File]`;
+      }
+      editorReturnToDos = true;
+      openDosEditor(item);
+      return;
+    }
+
+    let dm;
+    if ((dm = cmd.match(/^DIR(?=$|[\s\/])(.*)$/i))) {
+      if (/\/\?/.test(dm[1])) { dosOutput(DOS_DIR_HELP, false); return; }
+      dosOutput(runDir(dm[1]), /\/P/i.test(dm[1]));
+      return;
+    }
+    if (/^TYPE(\s|$)/.test(upper)) { dosOutput(runType(cmd.slice(4)), true); return; }
+    if (upper === 'VOL') { dosOutput([DOS_VOL, DOS_SERIAL], false); return; }
+    if (/^DATE(\s|$)/.test(upper)) {
+      dosOutput(['Current date is Thu 10-30-1997', 'Enter new date (mm-dd-yy): '], false);
+      return;
+    }
+    if (/^TIME(\s|$)/.test(upper)) {
+      const n = new Date(), h = n.getHours(), two = v => String(v).padStart(2, '0');
+      dosOutput(['Current time is ' + String(h % 12 || 12).padStart(2, ' ') + ':' + two(n.getMinutes()) + ':' + two(n.getSeconds()) +
+                 '.' + two(Math.floor(n.getMilliseconds() / 10)) + (h >= 12 ? 'p' : 'a'), 'Enter new time: '], false);
+      return;
+    }
+    if (/^ECHO(?=$|[\s.])/i.test(cmd)) {
+      const t = cmd.slice(4);
+      dosOutput(t === '' ? ['ECHO is on'] : /^\s*(ON|OFF)$/i.test(t) ? [] : [t.replace(/^[ .]/, '')], false);
+      return;
+    }
+    if (upper === 'PATH') {
+      const pl = dosEnvLines().find(l => l.startsWith('PATH='));
+      dosOutput([pl || 'No Path'], false);
+      return;
+    }
+    if (upper === 'SET') { dosOutput(dosEnvLines(), true); return; }
+    if (upper === 'HELP' || upper === '?') {
+      dosOutput(['Available commands:', '',
+        'CD  CLS  DATE  DIR  ECHO  EDIT  HELP  MEM  PATH  SET  TIME  TYPE  VER  VOL  REBOOT', '',
+        'EDIT CONFIG.SYS / EDIT AUTOEXEC.BAT opens the text editor.',
+        'DIR supports /P /W /B /A:D /O and wildcards (e.g. DIR *.EXE /W).',
+        'Type DIR /? for details.', ''], false);
+      return;
+    }
+
+    if (upper.startsWith('CD')) {
+      const arg = upper.replace(/^CD\s*\\?/, '').trim();
+      if (arg === '' || arg === '.') {
+        appendDosLine(currentPath);
+      } else if (arg === '..') {
+        currentPath = 'C:\\';
+      } else if (arg === 'XDIR' || arg === 'C:\\XDIR') {
+        currentPath = 'C:\\XDIR';
+      } else if (arg === 'QYVERDAN' || arg === 'C:\\QYVERDAN') {
+        currentPath = 'C:\\QYVERDAN';
+      } else if (arg === '\\') {
+        currentPath = 'C:\\';
+      } else if (VDIRS[arg.replace(/^C:\\/, '').replace(/\\+$/, '')]) {
+        currentPath = 'C:\\' + arg.replace(/^C:\\/, '').replace(/\\+$/, '');
+      } else {
+        appendDosLine('Invalid directory');
+      }
+      createPrompt();
+      return;
+    }
+
+    // Launch QYVERDAN.EXE (Works inside C:\QYVERDAN or via full path)
+    if (upper === 'MEM') {
+      const st = analyzeDosConfig();
+      const ok = isMemoryOptimized;
+      const up = st.umbOk ? 112 : 0;
+      const upUsed = ok ? 48 : 0;
+      const upFree = up - upUsed;
+      const convUsed = ok ? 28 : 158;
+      const convFree = 640 - convUsed;
+      const fmt = n => (n * 1024).toLocaleString('en-US');
+      const row = (name, t, u, f) => name.padEnd(16) + (t + 'K').padStart(10) + (u + 'K').padStart(11) + (f + 'K').padStart(11);
+      appendDosLine('');
+      appendDosLine('Memory Type         Total       Used       Free');
+      appendDosLine('----------------  --------   --------   --------');
+      appendDosLine(row('Conventional', 640, convUsed, convFree));
+      appendDosLine(row('Upper', up, upUsed, upFree));
+      appendDosLine('');
+      appendDosLine('Largest executable program size   ' + (convFree + 'K').padStart(5) + '  (' + fmt(convFree) + ' bytes)');
+      appendDosLine('Largest free upper memory block   ' + (upFree + 'K').padStart(5) + '  (' + fmt(upFree) + ' bytes)');
+      if (st.hmaOk) appendDosLine('RETRO-DOS is resident in the high memory area.');
+      appendDosLine('');
+      createPrompt();
+      return;
+    }
+
+    if (
+      (currentPath === 'C:\\QYVERDAN' && (upper === 'QYVERDAN.EXE' || upper === 'QYVERDAN')) ||
+      upper === 'C:\\QYVERDAN\\QYVERDAN.EXE' ||
+      upper === 'C:\\QYVERDAN\\QYVERDAN'
+    ) {
+      if (!qyverdanFixed) {
+        appendDosLine('Out of memory');
+        appendDosLine('');
+        appendDosLine('안내: config.sys autoexec.bat를 수정해야 합니다.');
+        appendDosLine(''); 
+        appendDosLine('자동으로 수정해드릴까요? (Y,N)');
+        dosFixAsk = true;
+        createPrompt(true);
+        return;
+      }
+      openqyverdan();
+      return;
+    }
+
+    // Launch PARK.EXE
+    if (
+      (currentPath === 'C:\\' && (upper === 'PARK.EXE' || upper === 'PARK')) ||
+      upper === 'C:\\PARK.EXE' ||
+      upper === 'C:\\PARK'
+    ) {
+      openParkScreen();
+      return;
+    }
+
+    // Launch XDIR
+    // C:\XDIR 로 이동(cd xdir)한 상태에서만 XDIR / X 로 실행됨. 전체 경로 지정은 어디서든 가능.
+    const inXdirDir = currentPath === 'C:\\XDIR';
+    if (
+      (inXdirDir && (upper === 'XDIR.EXE' || upper === 'XDIR' || upper === 'X.EXE' || upper === 'X')) ||
+      upper === 'C:\\XDIR\\XDIR.EXE' ||
+      upper === 'C:\\XDIR\\X.EXE'
+    ) {
+      openXdir('XDIR');
+      return;
+    }
+
+    if (upper === 'PARK' || upper === 'PARK.EXE' || upper === 'C:\\PARK.EXE' || upper === 'C:\\PARK') {
+      runParkExe();
+      return;
+    }
+
+    if (upper === 'HELP') {
+      appendDosLine('Available commands: DIR, CD XDIR, XDIR.EXE, CD QYVERDAN, QYVERDAN.EXE, CLS, REBOOT');
+      createPrompt();
+      return;
+    }
+
+    const prog = findDosProgram(cmd.split(/\s+/)[0]);
+    if (prog) { dosOutput(dosRunLines(prog), true); return; }
+    appendDosLine('Bad command or file name');
+    createPrompt();
+  }
+
+  // =========================================================
+  // 2. XDIR TUI Logic
+  // =========================================================
+  function openXdir(dirKey, preselectName = null) {
+    closeXdirHelp();
+    isXdirOpen = true;
+    isQyverdanOpen = false;
+    dosView.style.display = 'none';
+    qyverdanView.style.display = 'none';
+    xdirView.style.display = 'flex';
+    loadDirectory(dirKey, preselectName);
+  }
+
+  function openXdirHelp() {
+    isXdirHelpOpen = true;
+    document.getElementById('xdir-help').style.display = 'flex';
+  }
+  function closeXdirHelp() {
+    isXdirHelpOpen = false;
+    document.getElementById('xdir-help').style.display = 'none';
+  }
+
+  // 하단 F1=Help / F10=DOS 버튼 마우스 클릭
+  document.querySelector('.xdir-bottom-keys').addEventListener('click', e => {
+    const el = e.target.closest('[data-xdir-act]');
+    if (!el || !isXdirOpen || isXdirHelpOpen || isModalOpen) return;
+    if (el.dataset.xdirAct === 'help') openXdirHelp();
+    else if (el.dataset.xdirAct === 'dos') closeXdirToDos();
+  });
+  // 도움말 팝업 바깥(어두운 배경)·제목줄의 [ESC to Close] 클릭으로도 닫기
+  document.getElementById('xdir-help').addEventListener('click', e => {
+    if (e.target.id === 'xdir-help' || e.target.closest('.xhelp-title')) closeXdirHelp();
+  });
+
+  function closeXdirToDos() {
+    closeXdirHelp();
+    isXdirOpen = false;
+    isModalOpen = false;
+    tuiModal.style.display = 'none';
+    xdirView.style.display = 'none';
+    dosView.style.display = 'block';
+    if (activeDirKey === 'ROOT') currentPath = 'C:\\';
+    else currentPath = 'C:\\' + activeDirKey;
+    createPrompt();
+  }
+
+  function loadDirectory(dirKey, preselectName = null) {
+    activeDirKey = dirKey;
+    if (dirKey === 'ROOT') {
+      activeItems = dirRootItems;
+      pathLabelEl.textContent = 'Path C:\\*.*';
+      countInfoEl.textContent = '10 File  12 Dir';
+    } else if (dirKey === 'QYVERDAN') {
+      activeItems = dirqyverdanItems;
+      pathLabelEl.textContent = 'Path C:\\QYVERDAN\\*.*';
+      countInfoEl.textContent = ' 4 File   1 Dir';
+    } else if (VDIRS[dirKey]) {
+      activeItems = VDIRS[dirKey];
+      const nf = activeItems.filter(it => it.type !== 'updir' && it.type !== 'drive' && it.type !== 'subdir').length;
+      pathLabelEl.textContent = 'Path C:\\' + dirKey + '\\*.*';
+      countInfoEl.textContent = String(nf).padStart(2) + ' File ' + String(1).padStart(3) + ' Dir';
+    } else {
+      activeItems = dirXdirItems;
+      pathLabelEl.textContent = 'Path C:\\XDIR\\*.*';
+      countInfoEl.textContent = '26 File   1 Dir';
+    }
+
+    selectedIndex = 0;
+    if (preselectName) {
+      const foundIdx = activeItems.findIndex(it => it.name === preselectName);
+      if (foundIdx !== -1) selectedIndex = foundIdx;
+    }
+    renderXdirPanels();
+  }
+
+  function getColorClass(item) {
+    if (item.type === 'updir') return 'c-updir';
+    if (item.type === 'subdir') return 'c-subdir';
+    if (item.type === 'exe') return 'c-exe';
+    if (item.type === 'bat') return 'c-bat';
+    if (item.type === 'doc') return 'c-doc';
+    if (item.type === 'drive') return 'c-drive';
+    return 'c-sys';
+  }
+
+  function renderXdirPanels() {
+    leftColEl.innerHTML = '';
+    rightColEl.innerHTML = '';
+
+    activeItems.forEach((item, index) => {
+      const row = document.createElement('div');
+      row.className = 'xdir-row' + (index === selectedIndex ? ' selected' : '');
+
+      const nameSpan = document.createElement('span');
+      nameSpan.className = 'col-name ' + getColorClass(item);
+      nameSpan.textContent = item.name;
+
+      const extSpan = document.createElement('span');
+      extSpan.className = 'col-ext ' + getColorClass(item);
+      extSpan.textContent = item.ext;
+
+      const metaSpan = document.createElement('span');
+      metaSpan.className = 'col-meta' + (item.type === 'subdir' ? ' c-subdir-tag' : '');
+      metaSpan.textContent = item.meta;
+
+      row.appendChild(nameSpan);
+      row.appendChild(extSpan);
+      row.appendChild(metaSpan);
+
+      row.addEventListener('click', () => {
+        selectedIndex = index;
+        renderXdirPanels();
+      });
+
+      row.addEventListener('dblclick', () => {
+        selectedIndex = index;
+        renderXdirPanels();
+        activateSelectedItem();
+      });
+
+      if (index < leftLimit()) {
+        leftColEl.appendChild(row);
+      } else {
+        rightColEl.appendChild(row);
+      }
+    });
+
+    const cur = activeItems[selectedIndex];
+    if (cur) {
+      curItemEl.textContent = cur.ext ? `${cur.name}.${cur.ext}` : cur.name;
+      curDateEl.textContent = cur.date || '97-10-30  11:30';
+    }
+  }
+
+  function activateSelectedItem() {
+    const item = activeItems[selectedIndex];
+    if (!item) return;
+
+    if (item.type === 'updir') {
+      const prevFolder = activeDirKey;
+      loadDirectory('ROOT', prevFolder);
+      return;
+    }
+
+    if (item.type === 'subdir') {
+      if (item.targetDir === 'XDIR') {
+        loadDirectory('XDIR', '..');
+      } else if (item.targetDir === 'QYVERDAN') {
+        loadDirectory('QYVERDAN', '..');
+      } else if (VDIRS[item.name]) {
+        loadDirectory(item.name, '..');
+      } else {
+        // XDIR / QYVERDAN 외의 폴더: 실제 도스 화면처럼 DIR 결과(빈 디렉터리)를 보여 줌
+        const dt = (item.meta || '').match(/(\d\d-\d\d-\d\d)\s+(\d{1,2}:\d\d[ap])\s*$/) || [];
+        const sub = n => fmtDirLine({ name: n, ext: '', dir: true, size: 0, date: dt[1] || '97-10-30', time: dt[2] || '12:00a' });
+        showDosRun('C:\\>DIR C:\\' + item.name, [
+          DOS_VOL, DOS_SERIAL, ' Directory of C:\\' + item.name, '',
+          sub('.'), sub('..'),
+          String(0).padStart(9) + ' file(s)' + fmtNum(0).padStart(15) + ' bytes',
+          String(2).padStart(9) + ' dir(s)' + fmtNum(DOS_FREE_BYTES).padStart(16) + ' bytes free'
+        ]);
+      }
+      return;
+    }
+
+    if (item.launchPark) {
+      runParkExe();
+      return;
+    }
+
+    if (item.launchPark) {
+      openParkScreen();
+      return;
+    }
+
+    if (item.launchQyverdan) {
+      if (!qyverdanFixed) {
+        showQyverdanOutOfMemory();
+        return;
+      }
+      openqyverdan();
+      return;
+    }
+
+    if (item.type === 'drive') {
+      if (item.name === '[-C-]') {
+        loadDirectory('ROOT');
+      } else {
+        showFloppyError(item.name.replace(/[-\[\]]/g, ''));
+      }
+      return;
+    }
+
+    // COM / EXE / BAT 는 편집기가 아니라 실행 (PARK·QYVERDAN·FIX 는 위에서 따로 처리)
+    // 단, 편집 가능한 파일(AUTOEXEC.BAT 등)은 실행하지 않고 편집기로 열림
+    if (item.editable) {
+      openDosEditor(item);
+      return;
+    }
+    if (isDosExecutable(item)) {
+      const dirPath = activeDirKey === 'ROOT' ? 'C:\\' : 'C:\\' + activeDirKey;
+      showDosRun(dirPath + '>' + item.name + '.' + item.ext, dosRunLines(item));
+      return;
+    }
+
+    // 그 밖의 파일(SYS CFG TXT DOC HLP OLD 등)은 DOS 편집기로 열림
+    if (item.content === undefined) {
+      const fullName = item.ext ? `${item.name}.${item.ext}` : item.name;
+      item.content = `File: ${fullName}\nSize & Date: ${item.meta}\n\n[Standard RETRO-DOS Binary/Data File]`;
+    }
+    openDosEditor(item);
+  }
+
+  function showModal(title, text) {
+    isModalOpen = true;
+    modalTitle.textContent = title;
+    modalBody.textContent = text;
+    tuiModal.style.display = 'flex';
+  }
+
+  function closeModal() {
+    isModalOpen = false;
+    tuiModal.style.display = 'none';
+    if (dosErrorTimer) { clearTimeout(dosErrorTimer); dosErrorTimer = null; }
+    isDosErrorOpen = false;
+    isFloppyPrompt = false;
+    isQyverdanFixPrompt = false;
+    qyverdanFixReady = false;
+    floppyBusy = false;
+    dosErrorEl.style.display = 'none';
+    dosErrorEl.innerHTML = '';
+  }
+
+  // 실행 결과 화면: 실제 DOS 처럼 검은 화면에 명령 실행 -> 출력 -> Press any key
+  function showDosRun(cmdLine, lines) {
+    isModalOpen = true;
+    isDosErrorOpen = true;
+    dosErrorEl.innerHTML = '';
+    dosErrorEl.style.display = 'block';
+    const add = t => {
+      const d = document.createElement('div');
+      d.className = 'dos-line';
+      d.textContent = t;
+      dosErrorEl.appendChild(d);
+      return d;
+    };
+    add(cmdLine);
+    add('');
+    lines.forEach(add);
+    add('');
+    const last = add('Press any key to return to XDIR');
+    const cur = document.createElement('span');
+    cur.className = 'cursor-block';
+    last.appendChild(cur);
+    dosErrorEl.scrollTop = dosErrorEl.scrollHeight;
+  }
+
+  // A: 플로피 / D: CD-ROM 에 디스크가 없을 때: 실제 DOS 의 critical error (Abort, Retry, Fail?)
+  function showFloppyError(drive) {
+    isModalOpen = true;
+    isDosErrorOpen = true;
+    isFloppyPrompt = true;
+    floppyDrive = drive;
+    dosErrorEl.innerHTML = '';
+    dosErrorEl.style.display = 'block';
+    floppyAsk(drive);
+  }
+  function floppyAsk(drive) {
+    const add = t => {
+      const d = document.createElement('div');
+      d.className = 'dos-line';
+      d.textContent = t;
+      dosErrorEl.appendChild(d);
+      return d;
+    };
+    add('Not ready reading drive ' + drive);
+    const q = add('Abort, Retry, Fail?');
+    const cur = document.createElement('span');
+    cur.className = 'cursor-block';
+    q.appendChild(cur);
+    dosErrorEl.scrollTop = dosErrorEl.scrollHeight;
+  }
+  function floppyKey(e) {
+    const k = (e.key || '').toUpperCase();
+    if (floppyBusy || !['A', 'R', 'F'].includes(k)) return;      // 그 밖의 키는 무시 (실제 DOS 는 삑 소리)
+    const q = dosErrorEl.lastElementChild;
+    const cur = q && q.querySelector('.cursor-block');
+    if (cur) cur.remove();
+    if (q) q.textContent += k;
+    if (k === 'R') {
+      floppyBusy = true;                           // 재시도(드라이브 읽는 중)에는 키 입력 잠금
+      dosErrorTimer = setTimeout(() => { dosErrorTimer = null; floppyBusy = false; floppyAsk(floppyDrive); }, 700);
+      return;
+    }
+    closeModal();                                  // Abort / Fail → XDIR 로 복귀
+  }
+
+  // 실제 도스 화면처럼: 검은 화면에 명령 실행 -> 에러 출력 -> Press any key
+   function showQyverdanOutOfMemory() {
+    isModalOpen = true;
+    isDosErrorOpen = true;
+    dosErrorEl.innerHTML = '';
+    dosErrorEl.style.display = 'block';
+    const add = (t, cls) => {
+      const d = document.createElement('div');
+      d.className = 'dos-line' + (cls ? ' ' + cls : '');
+      d.textContent = t;
+      dosErrorEl.appendChild(d);
+      return d;
+    };
+    isQyverdanFixPrompt = true;
+    qyverdanFixReady = false;
+    add('C:\\QYVERDAN>QYVERDAN.EXE');
+    dosErrorTimer = setTimeout(() => {
+      dosErrorTimer = null;
+      add(''); // 명령어와 에러 사이 한 줄 띄우기
+      add('Out of memory', 'dos-err-bright'); // 흰색 굵은 글씨 강조
+      add(''); // 안내 문구와 한 줄 띄우기
+      add('안내: config.sys autoexec.bat를 수정해야 합니다.');
+      add(''); // ← 이 줄 추가
+      const last = add('자동으로 수정해드릴까요? (Y,N)');
+      qyverdanFixReady = true;
+      const cur = document.createElement('span');
+      cur.className = 'cursor-block';
+      last.appendChild(cur);
+    }, 700);
+  }
+
+  // =========================================================
+  // 3. QYVERDAN v5.3 (Virtual PC Communication Emulator) Logic
+  // =========================================================
+  function openqyverdan() {
+    isXdirOpen = false;
+    isModalOpen = false;
+    isQyverdanOpen = true;
+    dosView.style.display = 'none';
+    xdirView.style.display = 'none';
+    qyverdanView.style.display = 'flex';
+
+    qyverdanLogs.innerHTML = '';
+    appendQyverdanHint();
+    qyverdanHiddenInput.value = '';
+    qyverdanTypedText.textContent = '';
+    qyverdanKeys = [];
+    isQyverdanConnected = false;
+    qyverdanConnectedSeconds = 0;
+    qyverdanConnStatus.textContent = '연결 0:00';
+
+    if (qyverdanTimerInterval) clearInterval(qyverdanTimerInterval);
+    loadQyverdanConfig();
+    qyverdanTimerInterval = setInterval(() => {
+      if (isQyverdanConnected) {
+        qyverdanConnectedSeconds++;
+        const mins = Math.floor(qyverdanConnectedSeconds / 60);
+        const secs = String(qyverdanConnectedSeconds % 60).padStart(2, '0');
+        qyverdanConnStatus.textContent = `연결 ${mins}:${secs}`;
+      }
+    }, 1000);
+
+    setTimeout(() => {
+      qyverdanHiddenInput.focus();
+    }, 50);
+  }
+
+  function closeqyverdanToDos() {
+    abortDialing();
+    resetQyverdanOverlays();
+    isQyverdanOpen = false;
+    if (qyverdanTimerInterval) clearInterval(qyverdanTimerInterval);
+    qyverdanView.style.display = 'none';
+    dosView.style.display = 'block';
+    currentPath = 'C:\\QYVERDAN';
+    createPrompt();
+  }
+
+  // ---- NEX.CFG 읽기 / 모뎀 상태 ----
+  function getQyverdanCfgItem() {
+    return dirqyverdanItems.find(it => it.name === 'NEX' && it.ext === 'CFG');
+  }
+
+  function updatePortCell() {
+    qyverdanPortCell.textContent = (qyverdanModemPort === null ? '?' : qyverdanModemPort) + '- 57600-N-8-1';
+  }
+
+  function loadQyverdanConfig() {
+    resetQyverdanOverlays();
+    const cfg = getQyverdanCfgItem();
+    const m = cfg && cfg.content.match(/MODEM_PORT\s*=\s*COM\s*(\d)/i);
+    qyverdanModemPort = m ? parseInt(m[1], 10) : null;
+    qyverdanModemInit = false;
+    updatePortCell();
+  }
+
+  function resetQyverdanOverlays() {
+    qyverdanLoginStage = null;
+    qyverdanLoginId = '';
+    hostTypedEl = null;
+    hostCursorEl = null;
+    qyverdanSetupOpen = false;
+    hostView.style.display = 'none';
+    hostView.innerHTML = '';
+    setupView.style.display = 'none';
+  }
+
+  function modemFail() {
+    appendQyverdanLog(MODEM_FAIL_MSG);
+    if (qyverdanModemPort !== MODEM_REAL_PORT) {
+      const line = appendQyverdanLog('→ Alt+P / F2(환경설정, 클릭 가능) 또는 NEX.CFG 에서 모뎀 포트를 확인하세요.');
+      line.classList.add('qyverdan-link');
+      line.addEventListener('click', openSetupByMouse);
+    } else {
+      appendQyverdanLog('→ ATZ 로 모뎀을 먼저 초기화하세요.');
+    }
+  }
+
+  // ---- 환경설정 (Alt+P) ----
+  function renderSetupPorts() {
+    setupPortsEl.innerHTML = '';
+    for (let n = 1; n <= 4; n++) {
+      const d = document.createElement('div');
+      d.className = 'setup-port' + (n === qyverdanSetupSel ? ' sel' : '');
+      d.textContent = (n === qyverdanSetupSel ? '(●) ' : '( ) ') + 'COM' + n;
+      d.style.cursor = 'pointer';
+      d.addEventListener('click', e => {          // 클릭: 선택, 선택된 항목을 다시 클릭: 저장
+        e.stopPropagation();
+        if (qyverdanSetupSel === n) saveQyverdanSetup();
+        else { qyverdanSetupSel = n; renderSetupPorts(); }
+        qyverdanHiddenInput.focus();
+      });
+      setupPortsEl.appendChild(d);
+    }
+  }
+
+  function openQyverdanSetup() {
+    qyverdanSetupOpen = true;
+    qyverdanSetupSel = qyverdanModemPort && qyverdanModemPort >= 1 && qyverdanModemPort <= 4 ? qyverdanModemPort : 1;
+    renderSetupPorts();
+    setupView.style.display = 'flex';
+  }
+
+  // 마우스로 환경설정 열기 (Alt+P 를 다른 프로그램이 가로채는 경우 대비)
+  function openSetupByMouse(e) {
+    e.stopPropagation();
+    if (!isQyverdanOpen || qyverdanSetupOpen) return;
+    openQyverdanSetup();
+    qyverdanHiddenInput.focus();
+  }
+
+  qyverdanPortCell.addEventListener('click', openSetupByMouse);
+  qyverdanPortCell.title = '환경설정 (Alt+P / F2)';
+  qyverdanPortCell.style.cursor = 'pointer';
+
+  // Alt 조합의 keydown 이 전달되지 않고 keyup 만 오는 환경 보완
+  window.addEventListener('keyup', e => {
+    if (isQyverdanOpen && !isBooting && !qyverdanSetupOpen &&
+        e.altKey && !e.ctrlKey && e.code === 'KeyP') {
+      e.preventDefault();
+      openQyverdanSetup();
+    }
+  });
+
+  function closeQyverdanSetup() {
+    qyverdanSetupOpen = false;
+    setupView.style.display = 'none';
+  }
+
+  function saveQyverdanSetup() {
+    const n = qyverdanSetupSel;
+    const cfg = getQyverdanCfgItem();
+    if (cfg) {
+      if (/MODEM_PORT\s*=\s*COM\s*\d/i.test(cfg.content)) {
+        cfg.content = cfg.content.replace(/MODEM_PORT\s*=\s*COM\s*\d/i, 'MODEM_PORT=COM' + n);
+      } else {
+        cfg.content = 'MODEM_PORT=COM' + n + '\n' + cfg.content;
+      }
+    }
+    const busy = isDialing || isQyverdanConnected;
+    qyverdanModemPort = n;
+    qyverdanModemInit = false;   // 다음 ATDT 전에 ATZ 재초기화 필요 (현재 연결에는 영향 없음)
+    updatePortCell();
+    closeQyverdanSetup();
+    appendQyverdanLog('환경설정 저장: MODEM_PORT=COM' + n + (busy ? ' (다음 접속부터 적용)' : ' (NEX.CFG 갱신)'));
+  }
+
+  // ---- 호스트 로그인 화면 ----
+  // 접속 흐름: 로그인(ID) → 비밀번호(손님은 Enter) → 통신 예절 안내([Enter]) → 초기화면(TOP, 번호/GO 명령) → computer.html
+  let hostBody = null, hostFoot = null, hostPromptRow = null;
+  const HOST_BOX_HALF = 34;                      // ═ 개수 → 박스 전체 폭 (34+2)×2 = 72칸
+  const HOST_BOX_INNER = HOST_BOX_HALF * 2;      // 안쪽 폭 68칸
+
+  const FOOT_LOGIN  = '<b>F1</b>:도움말  <b>ESC</b>:접속종료  가입안내:<b>guest</b>';
+  const FOOT_NOTICE = '<b>Enter</b>:계속  <b>F1</b>:도움말  <b>ESC</b>:접속종료';
+  const FOOT_TOP    = '<b>번호</b>/<b>GO 명령</b>:이동  <b>F1</b>:도움말  <b>ESC</b>:접속종료';
+
+  // 한글·전각 기호·박스 문자(KS5601 2바이트 문자)는 2칸, 그 밖은 1칸
+  const hostCellW = ch => /[ᄀ-ᇿ─-╿　-〿㄰-㆏가-힣＀-｠]/.test(ch) ? 2 : 1;
+  const hostTextW = str => Array.from(str).reduce((n, ch) => n + hostCellW(ch), 0);
+  const hostPadW = (str, w) => str + ' '.repeat(Math.max(0, w - hostTextW(str)));
+
+  function hostSpacer(n) {
+    const sp = document.createElement('span');
+    sp.className = 'hc';
+    sp.style.width = n + 'ch';
+    return sp;
+  }
+
+  function hostCells(str, cls) {
+    const frag = document.createDocumentFragment();
+    Array.from(str).forEach(ch => {
+      const c = document.createElement('span');
+      c.className = 'hc' + (cls ? ' ' + cls : '');
+      c.style.width = hostCellW(ch) + 'ch';
+      c.textContent = ch;
+      frag.appendChild(c);
+    });
+    return frag;
+  }
+
+  // 이중선 박스 한 줄: kind = top | bottom | rule | text
+  function hostBoxRow(kind, text = '', cls = '', align = 'left') {
+    const row = document.createElement('div');
+    row.className = 'host-line host-box';
+    const edge = ch => hostCells(ch, 'hb-line');
+    if (kind === 'text') {
+      const w = hostTextW(text);
+      const left = align === 'center' ? Math.max(0, Math.floor((HOST_BOX_INNER - w) / 2)) : 2;
+      const right = Math.max(0, HOST_BOX_INNER - w - left);
+      row.append(edge('║'), hostSpacer(left), hostCells(text, cls), hostSpacer(right), edge('║'));
+    } else {
+      const [l, r] = { top: ['╔', '╗'], bottom: ['╚', '╝'], rule: ['╠', '╣'] }[kind];
+      row.append(edge(l), edge('═'.repeat(HOST_BOX_HALF)), edge(r));
+    }
+    return row;
+  }
+
+  function hostLine(cls, text) {
+    const d = document.createElement('div');
+    d.className = 'host-line ' + cls;
+    d.textContent = text;
+    return d;
+  }
+
+  function hostScroll() { if (hostBody) hostBody.scrollTop = hostBody.scrollHeight; }
+
+  function hostPush(el) {
+    if (!hostBody) return el;
+    hostBody.appendChild(el);
+    hostScroll();
+    return el;
+  }
+
+  function hostAdd(cls, text) { return hostPush(hostLine(cls, text)); }
+
+  // 새 화면: 본문 + 하단 고정 안내 바
+  function hostInit(footHtml) {
+    hostView.innerHTML = '';
+    hostView.style.display = 'flex';
+    hostBody = document.createElement('div');
+    hostBody.className = 'host-body';
+    hostFoot = document.createElement('div');
+    hostFoot.className = 'host-foot';
+    hostFoot.innerHTML = footHtml;           // 고정 문자열만 사용
+    hostView.append(hostBody, hostFoot);
+    hostTypedEl = null;
+    hostCursorEl = null;
+    hostPromptRow = null;
+    qyverdanKeys = [];
+    qyverdanHiddenInput.value = '';
+    qyverdanTypedText.textContent = '';
+  }
+
+  // 줄을 차례로 보여 준 뒤 done 실행
+  function hostSequence(els, done) {
+    els.forEach((el, i) => dialTimers.push(setTimeout(() => hostPush(el), 120 + i * 80)));
+    dialTimers.push(setTimeout(done, 120 + els.length * 80 + 150));
+  }
+
+  // 입력 줄: 라벨 + [ 반전 입력 필드 ]
+  function hostAddPrompt(label) {
+    const row = document.createElement('div');
+    row.className = 'host-line host-prompt';
+    const l = document.createElement('span');
+    l.textContent = label;
+    const open = document.createElement('span');
+    open.className = 'hb-line';
+    open.textContent = '[';
+    const field = document.createElement('span');
+    field.className = 'host-field';
+    const t = document.createElement('span');
+    t.className = 'host-typed';
+    const c = document.createElement('span');
+    c.className = 'qyverdan-block-cursor';
+    field.append(t, c);
+    const close = document.createElement('span');
+    close.className = 'hb-line';
+    close.textContent = ']';
+    row.append(l, open, field, close);
+    hostPush(row);
+    hostPromptRow = row;
+    hostTypedEl = t;
+    hostCursorEl = c;
+    qyverdanKeys = [];
+    qyverdanHiddenInput.value = '';
+    qyverdanTypedText.textContent = '';
+    hostScroll();
+  }
+
+  function hostFreezePrompt() {
+    if (hostCursorEl) { hostCursorEl.remove(); hostCursorEl = null; }
+  }
+
+  // 1) 로그인 화면
+  function showHostLogin() {
+    hostInit(FOOT_LOGIN);
+    qyverdanLoginStage = 'intro';
+    const clock = qyverdanClock.textContent;
+    const els = [
+      hostLine('h-gap', ''),
+      hostBoxRow('top'),
+      hostBoxRow('text', '큐버단 통신 호스트  QYVER-NET', 'hb-yellow', 'center'),
+      hostBoxRow('text', 'ONLINE SERVICE  Ver 5.3   ANSI / KS5601 완성형', 'hb-cyan', 'center'),
+      hostBoxRow('rule'),
+      hostBoxRow('text', '열정과 기술이 만나는 곳..', 'hb-white', 'center'),
+      hostBoxRow('text', '(연) 1994 - 1997 큐버단 연구회', 'hb-white', 'center'),
+      hostBoxRow('text', '\'큐버단 연구회\'은 자유로운 통신 문화를 여는 소프트웨어 연구모임입니다.', 'hb-white', 'center'),
+      hostBoxRow('rule'),
+      hostBoxRow('text', '접속 회선 : 03번  (33600 bps / V.34 / V.42bis)', 'hb-gray'),
+      hostBoxRow('text', '접속 일시 : 97-10-30 (목) ' + clock, 'hb-gray'),
+      hostBoxRow('bottom'),
+      hostLine('h-gap', ''),
+      hostLine('h-notice', '[공지] 처음 오신 분은 ID 에 guest 를 입력하세요.'),
+      hostLine('h-gap', '')
+    ];
+    hostSequence(els, () => {
+      qyverdanLoginStage = 'id';
+      hostAddPrompt('이용자 ID : ');
+    });
+  }
+
+  // 2) 통신 예절 및 이용 안내 ([Enter] 로 계속)
+  function showHostNotice() {
+    hostInit(FOOT_NOTICE);
+    qyverdanLoginStage = 'intro';
+    const els = [
+      hostLine('h-gap', ''),
+      hostBoxRow('top'),
+      hostBoxRow('text', '통신 예절 및 이용 안내', 'hb-yellow', 'center'),
+      hostBoxRow('rule'),
+      hostBoxRow('text', qyverdanLoginId + ' 님, 큐버단 통신에 오신 것을 환영합니다.', 'hb-white'),
+      hostBoxRow('text', ''),
+      hostBoxRow('text', '1. 타인을 비방하는 글은 삭제될 수 있습니다.', 'hb-gray'),
+      hostBoxRow('text', '2. 저작권이 있는 자료의 무단 게시는 금지됩니다.', 'hb-gray'),
+      hostBoxRow('text', '3. 대화방에서는 서로 존댓말을 사용합시다.', 'hb-gray'),
+      hostBoxRow('text', '4. 손님(guest)은 자유게시판만 이용할 수 있습니다.', 'hb-gray'),
+      hostBoxRow('bottom'),
+      hostLine('h-gap', ''),
+      hostLine('h-white', '계속하려면 [Enter]를 누르십시오.')
+    ];
+    hostSequence(els, () => {
+      qyverdanLoginStage = 'notice';
+      const last = hostBody.lastElementChild;
+      const c = document.createElement('span');
+      c.className = 'qyverdan-block-cursor';
+      last.appendChild(c);
+      hostPromptRow = last;
+      hostCursorEl = c;
+      hostTypedEl = null;
+      qyverdanKeys = [];
+      qyverdanHiddenInput.value = '';
+    });
+  }
+
+  // 3) 초기화면(TOP): 번호 또는 GO 명령
+  function showHostTop() {
+    hostInit(FOOT_TOP);
+    pdsTryCount = 0;
+    qyverdanLoginStage = 'intro';
+    const item = (a, b) => hostPadW(a, 48) + b;
+    const els = [
+      hostLine('h-gap', ''),
+      hostBoxRow('top'),
+      hostBoxRow('text', '큐버단 통신 초기화면  (TOP)', 'hb-yellow', 'center'),
+      hostBoxRow('rule'),
+      hostBoxRow('text', ''),
+      hostBoxRow('text', item('1. 공지사항', 'GO NOTICE'), 'hb-white'),
+      hostBoxRow('text', item('2. 자유게시판', 'GO FREE'), 'hb-white'),
+      hostBoxRow('text', item('3. 공개자료실  (서버점검 중)', 'GO PDS'), 'hb-dim'),
+      hostBoxRow('text', ''),
+      hostBoxRow('bottom'),
+      hostLine('h-gap', ''),
+      hostLine('h-gray', '번호 또는 GO 명령을 입력하십시오.  (예: 2  /  GO FREE)')
+    ];
+    hostSequence(els, () => {
+      qyverdanLoginStage = 'top';
+      hostAddPrompt('선택> ');
+    });
+  }
+
+  let pdsTryCount = 0;                           // GO PDS 연속 입력 횟수
+
+  // 공개자료실 파일서버 점검 안내 (GO PDS)
+  function showPdsMaintenance() {
+    [
+      hostLine('h-gap', ''),
+      hostBoxRow('top'),
+      hostBoxRow('text', '[서버점검] 큐버단 통신 공개자료실 안내', 'hb-yellow', 'center'),
+      hostBoxRow('rule'),
+      hostBoxRow('text', '현재 자료실 파일서버(QYVERDAN-PDS02)의', 'hb-white'),
+      hostBoxRow('text', '디스크 조각모음 및 백업 작업 중입니다.', 'hb-white'),
+      hostBoxRow('text', ''),
+      hostBoxRow('text', '점검 예정시간 : 02:00 ~ 06:00', 'hb-cyan'),
+      hostBoxRow('text', '점검 대상     : QYVERDAN-PDS02 (NFS 파일서버)', 'hb-cyan'),
+      hostBoxRow('text', ''),
+      hostBoxRow('text', '심야/주간 회선 폭주로 대용량 자료 전송이 몰려', 'hb-gray'),
+      hostBoxRow('text', '서버 점검을 실시합니다. 이용에 불편을 드려 죄송합니다.', 'hb-gray'),
+      hostBoxRow('bottom'),
+      hostLine('h-gap', '')
+    ].forEach(hostPush);
+  }
+
+  function hostHelp() {
+    const text = {
+      id: '처음 오신 분은 guest 를 입력하십시오.',
+      pw: '손님은 비밀번호 없이 Enter 를 누르십시오.',
+      notice: 'Enter 를 누르면 초기화면(TOP)으로 이동합니다.',
+      top: '번호(1~3) 또는 GO NOTICE / GO FREE / GO PDS 를 입력하십시오. (BYE = 접속종료)'
+    }[qyverdanLoginStage];
+    if (!text || !hostBody) return;
+    const el = hostLine('h-yellow', '[도움말] ' + text);
+    hostBody.insertBefore(el, hostPromptRow && hostPromptRow.parentNode === hostBody ? hostPromptRow : null);
+    hostScroll();
+  }
+
+  function handleLoginInput(raw) {
+    const st = qyverdanLoginStage;
+    if (st !== 'id' && st !== 'pw' && st !== 'notice' && st !== 'top') return;
+    const v = raw.trim();
+    hostFreezePrompt();
+
+    if (st === 'id') {
+      if (!v) {
+        hostAdd('h-warn', 'ID 를 입력해 주십시오. (처음 오신 분은 guest)');
+        hostAddPrompt('이용자 ID : ');
+        return;
+      }
+      if (v.toLowerCase() !== 'guest') {
+        hostAdd('h-warn', '등록되지 않은 ID 입니다. guest 로만 접속할 수 있습니다.');
+        hostAddPrompt('이용자 ID : ');
+        return;
+      }
+      qyverdanLoginId = v;
+      qyverdanLoginStage = 'pw';
+      hostAddPrompt('비밀번호 (손님은 Enter) : ');
+      return;
+    }
+
+    if (st === 'pw') {                        // 손님은 어떤 입력이든 통과
+      qyverdanLoginStage = 'intro';
+      hostAdd('h-gap', '');
+      hostAdd('h-white', '회원 정보를 확인하는 중입니다... 잠시만 기다려 주십시오.');
+      dialTimers.push(setTimeout(showHostNotice, 1300));
+      return;
+    }
+
+    if (st === 'notice') {
+      showHostTop();
+      return;
+    }
+
+    // TOP: 번호 또는 GO 명령
+    const q = v.toUpperCase().replace(/\s+/g, ' ');
+    if (!q) { hostAddPrompt('선택> '); return; }
+    if (['BYE', 'EXIT', 'QUIT', 'ATH'].includes(q)) { hostHangUp(); return; }
+    const m = q.match(/^(?:GO )?([A-Z0-9]+)$/);
+    const sel = ({ '1': 1, NOTICE: 1, '2': 2, FREE: 2, '3': 3, PDS: 3 })[m ? m[1] : ''];
+    pdsTryCount = sel === 3 ? pdsTryCount + 1 : 0;   // 다른 명령을 입력하면 초기화
+    if (sel === 1) {
+      hostAdd('h-gray', '[공지 1] 자유게시판은 GO FREE 로 이동하십시오.');
+      hostAdd('h-gray', '[공지 2] 자료실 파일서버(QYVERDAN-PDS02) 점검 중입니다. (02:00~06:00)');
+      hostAddPrompt('선택> ');
+    } else if (sel === 2) {
+      qyverdanLoginStage = 'done';
+      hostAdd('h-gap', '');
+      hostAdd('h-yellow', '[GO FREE] 자유게시판으로 이동합니다...');
+      dialTimers.push(setTimeout(() => {
+        window.location.href = AUTO_CONNECT_URL;
+      }, 1500));
+    } else if (sel === 3) {
+      if (pdsTryCount === 1) {
+        showPdsMaintenance();
+      } else {                                // 연속 2번째부터 시삽 경고
+        hostAdd('h-warn', '[SYSOP] 미등록 회원의 반복적인 자료실 접근 시도는 회선 차단 사유가 됩니다.');
+      }
+      hostAddPrompt('선택> ');
+    } else {
+      hostAdd('h-warn', '알 수 없는 번호 또는 명령입니다. (예: 2 / GO FREE)');
+      hostAddPrompt('선택> ');
+    }
+  }
+
+  function hostHangUp() {
+    abortDialing();
+    resetQyverdanOverlays();
+    isQyverdanConnected = false;
+    qyverdanConnectedSeconds = 0;
+    qyverdanConnStatus.textContent = '연결 0:00';
+    appendQyverdanLog('NO CARRIER');
+  }
+
+  // 입력 중인 텍스트를 터미널/로그인 화면 양쪽에 반영
+  function setQyverdanTyped(text) {
+    qyverdanTypedText.textContent = text;
+    if (hostTypedEl && ['id', 'pw', 'top'].includes(qyverdanLoginStage)) {
+      hostTypedEl.textContent = qyverdanLoginStage === 'pw' ? '*'.repeat(Array.from(text).length) : text;
+    }
+  }
+
+  function appendQyverdanHint() {
+    appendQyverdanLog('atdt 01234를 입력하세요.');
+  }
+
+  function appendQyverdanLog(text) {
+    const div = document.createElement('div');
+    div.className = 'qyverdan-log-line';
+    div.textContent = text;
+    qyverdanLogs.appendChild(div);
+    qyverdanTerminal.scrollTop = qyverdanTerminal.scrollHeight;
+    return div;
+  }
+
+  // =========================================================
+  // Modem Dial-up Sound (Web Audio) & Connection Sequence
+  // =========================================================
+  const AUTO_CONNECT_NUMBER = '01234';   // 이 번호 접속 시 완료 후 자동 이동
+  const AUTO_CONNECT_URL = 'computer.html';
+  const HANDSHAKE_SEC = 15;              // ANSam 이후 핸드셰이크 구간 길이(초) - 늘리면 전체 소리가 길어짐
+  const MODEM_VOLUME = 0.25;             // 모뎀 소리 크기 (0 ~ 1.0, 리미터로 찢어짐 방지)
+
+  let isDialing = false;
+  let dialCtx = null;
+  let dialTimers = [];
+
+  function mulberry32(a) {
+    return function () {
+      a |= 0; a = a + 0x6D2B79F5 | 0;
+      let t = Math.imul(a ^ a >>> 15, 1 | a);
+      t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+      return ((t ^ t >>> 14) >>> 0) / 4294967296;
+    };
+  }
+
+  const DTMF_ROW = [697, 770, 852, 941];
+  const DTMF_COL = [1209, 1336, 1477];
+  const DTMF_MAP = {
+    '1': [0, 0], '2': [0, 1], '3': [0, 2],
+    '4': [1, 0], '5': [1, 1], '6': [1, 2],
+    '7': [2, 0], '8': [2, 1], '9': [2, 2],
+    '0': [3, 1]
+  };
+
+  // 소리를 스케줄하고 각 단계 시각(초)과 전체 길이를 반환
+  // 33.6K(V.34) 스타일: DTMF → 호출음 → ANSam(2100Hz+15Hz AM) → V.8 → V.34 INFO → 라인 프로빙 → 트레이닝 → 캐리어 락
+  function playModemSound(digits) {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    const ctx = new AC();
+    dialCtx = ctx;
+    if (ctx.state === 'suspended') ctx.resume();
+
+    // 마스터 볼륨 -> 컴프레서(찢어짐 방지) -> 출력
+    const comp = ctx.createDynamicsCompressor();
+    comp.threshold.value = -6;
+    comp.knee.value = 6;
+    comp.ratio.value = 6;
+    comp.attack.value = 0.002;
+    comp.release.value = 0.12;
+    // 마지막 하드 리미터: 어떤 경우에도 클리핑(찢어지는 소리) 방지
+    const limiter = ctx.createDynamicsCompressor();
+    limiter.threshold.value = -2;
+    limiter.knee.value = 0;
+    limiter.ratio.value = 20;
+    limiter.attack.value = 0.001;
+    limiter.release.value = 0.05;
+    comp.connect(limiter);
+    limiter.connect(ctx.destination);
+    const master = ctx.createGain();
+    master.gain.value = MODEM_VOLUME;
+    master.connect(comp);
+
+    const t0 = ctx.currentTime + 0.05;
+    const rnd = mulberry32(19950507);
+
+    const nb = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
+    const nd = nb.getChannelData(0);
+    for (let i = 0; i < nd.length; i++) nd[i] = rnd() * 2 - 1;
+
+    function env(g, start, dur, vol) {
+      const a = Math.min(0.01, dur / 3);
+      g.gain.setValueAtTime(0, t0 + start);
+      g.gain.linearRampToValueAtTime(vol, t0 + start + a);
+      g.gain.setValueAtTime(vol, t0 + start + dur - a);
+      g.gain.linearRampToValueAtTime(0, t0 + start + dur);
+    }
+
+    function tone(freqs, start, dur, vol, type) {
+      const g = ctx.createGain();
+      env(g, start, dur, vol);
+      g.connect(master);
+      freqs.forEach(f => {
+        const o = ctx.createOscillator();
+        o.type = type || 'sine';
+        o.frequency.value = f;
+        o.connect(g);
+        o.start(t0 + start);
+        o.stop(t0 + start + dur + 0.02);
+      });
+    }
+
+    function sweepTone(f0, f1, start, dur, vol) {
+      const g = ctx.createGain();
+      env(g, start, dur, vol);
+      g.connect(master);
+      const o = ctx.createOscillator();
+      o.frequency.setValueAtTime(f0, t0 + start);
+      o.frequency.linearRampToValueAtTime(f1, t0 + start + dur);
+      o.connect(g);
+      o.start(t0 + start);
+      o.stop(t0 + start + dur + 0.02);
+    }
+
+    // fade=true 이면 끝으로 갈수록 서서히 작아짐
+    function noise(start, dur, fc0, fc1, q, vol, fade) {
+      const src = ctx.createBufferSource();
+      src.buffer = nb;
+      src.loop = true;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.Q.value = q;
+      bp.frequency.setValueAtTime(fc0, t0 + start);
+      bp.frequency.linearRampToValueAtTime(fc1, t0 + start + dur);
+      const g = ctx.createGain();
+      if (fade) {
+        g.gain.setValueAtTime(0, t0 + start);
+        g.gain.linearRampToValueAtTime(vol, t0 + start + 0.05);
+        g.gain.linearRampToValueAtTime(0, t0 + start + dur);
+      } else {
+        env(g, start, dur, vol);
+      }
+      src.connect(bp); bp.connect(g); g.connect(master);
+      src.start(t0 + start);
+      src.stop(t0 + start + dur + 0.02);
+    }
+
+    // 주파수를 빠르게 무작위로 뒤집는 FSK 버스트 (V.8 / INFO 시퀀스 느낌)
+    function fsk(start, dur, freqs, sym, vol) {
+      const g = ctx.createGain();
+      env(g, start, dur, vol);
+      g.connect(master);
+      const o = ctx.createOscillator();
+      const n = Math.max(1, Math.floor(dur / sym));
+      for (let i = 0; i < n; i++) {
+        o.frequency.setValueAtTime(freqs[Math.floor(rnd() * freqs.length)], t0 + start + i * sym);
+      }
+      o.connect(g);
+      o.start(t0 + start);
+      o.stop(t0 + start + dur + 0.02);
+    }
+
+    // ANSam: 2100Hz 톤에 15Hz 진폭변조
+    function ansam(start, dur, vol) {
+      const outer = ctx.createGain();
+      env(outer, start, dur, vol);
+      outer.connect(master);
+      const am = ctx.createGain();
+      am.gain.value = 0.6;
+      am.connect(outer);
+      const lfo = ctx.createOscillator();
+      lfo.frequency.value = 15;
+      const lg = ctx.createGain();
+      lg.gain.value = 0.4;
+      lfo.connect(lg); lg.connect(am.gain);
+      const o = ctx.createOscillator();
+      o.frequency.value = 2100;
+      o.connect(am);
+      [o, lfo].forEach(x => { x.start(t0 + start); x.stop(t0 + start + dur + 0.02); });
+    }
+
+    // 라인 프로빙: 150Hz 간격 다중 톤 (삐이이- 하는 합성음)
+    function multitone(start, dur, base, count, vol) {
+      const g = ctx.createGain();
+      env(g, start, dur, vol);
+      g.connect(master);
+      for (let k = 1; k <= count; k++) {
+        const o = ctx.createOscillator();
+        o.frequency.value = base * k;
+        const og = ctx.createGain();
+        og.gain.value = 2.2 / count;
+        o.connect(og); og.connect(g);
+        o.start(t0 + start);
+        o.stop(t0 + start + dur + 0.02);
+      }
+    }
+
+    // 1) 발신음
+    tone([350, 440], 0, 1.2, 0.55);
+
+    // 2) DTMF
+    let t = 1.3;
+    digits.split('').forEach(d => {
+      const m = DTMF_MAP[d];
+      if (!m) return;
+      tone([DTMF_ROW[m[0]], DTMF_COL[m[1]]], t, 0.12, 0.7);
+      t += 0.22;
+    });
+    const dialEnd = t;
+
+    // 3) 호출음
+    const ringAt = dialEnd + 0.6;
+    tone([440, 480], ringAt, 1.8, 0.5);
+    tone([440, 480], ringAt + 3.2, 1.8, 0.5);
+
+    // 4) 상대 모뎀 픽업 + ANSam
+    const answerAt = ringAt + 3.2 + 1.8 + 0.4;
+    noise(answerAt, 0.04, 1500, 800, 0.7, 1.0);
+    ansam(answerAt + 0.3, 2.6, 0.8);
+    const hsAt = answerAt + 0.3 + 2.6;       // 핸드셰이크 시작 = ANSam 끝
+
+    // 5) V.8 (CM/JM) - 1375/2002Hz 고속 FSK
+    let cur = hsAt + 0.3;
+    fsk(cur, 1.1, [1375, 2002], 0.033, 0.65);
+    cur += 1.4;
+
+    // 6) V.34 INFO - 1200/2400Hz 고속 FSK
+    fsk(cur, 0.9, [1200, 2400], 0.012, 0.65);
+    cur += 1.2;
+
+    // 7) 라인 프로빙 (L1 짧게, L2 길게)
+    const probeAt = cur;
+    multitone(cur, 0.5, 150, 24, 0.9);
+    cur += 0.8;
+    multitone(cur, 1.6, 150, 24, 0.95);
+    cur += 1.9;
+
+    // 8) 트레이닝 / 파라미터 교환 - 다양한 노이즈와 톤이 빠르게 교차
+    const trainAt = cur;
+    const hsEnd = hsAt + HANDSHAKE_SEC;
+    const trainTones = [1200, 1650, 1800, 2100, 2400, 2700, 2900];
+    while (cur < hsEnd) {
+      const kind = rnd();
+      if (kind < 0.30) {
+        const d = 0.3 + rnd() * 0.7;
+        noise(cur, d, 700 + rnd() * 2400, 700 + rnd() * 2400, 0.6 + rnd() * 1.4, 0.9);
+        cur += d + 0.02;
+      } else if (kind < 0.55) {
+        const d = 0.2 + rnd() * 0.5;
+        fsk(cur, d, [trainTones[Math.floor(rnd() * 7)], trainTones[Math.floor(rnd() * 7)], trainTones[Math.floor(rnd() * 7)]], 0.008, 0.6);
+        cur += d + 0.02;
+      } else if (kind < 0.8) {
+        const d = 0.25 + rnd() * 0.5;
+        sweepTone(500 + rnd() * 2800, 500 + rnd() * 2800, cur, d, 0.55);
+        cur += d + 0.02;
+      } else {
+        const d = 0.3 + rnd() * 0.5;
+        noise(cur, d, 1400, 2000, 0.35, 1.0);   // 광대역 히스
+        cur += d + 0.02;
+      }
+    }
+
+    // 9) 캐리어 락: 짧은 히스 + 서서히 사라짐 (V.34 에는 V.90 PCM 구간 없음)
+    const finalDur = 1.8;
+    noise(hsEnd, finalDur, 1700, 2100, 0.3, 0.9, true);
+
+    return { total: hsEnd + finalDur, ringAt, answerAt, hsAt, probeAt, trainAt, hsEnd };
+  }
+
+  function abortDialing() {
+    dialTimers.forEach(t => clearTimeout(t));
+    dialTimers = [];
+    isDialing = false;
+    if (dialCtx) {
+      try { dialCtx.close(); } catch (e) {}
+      dialCtx = null;
+    }
+  }
+
+  function startDialing(dialNum) {
+    abortDialing();
+    const digits = dialNum.replace(/\D/g, '');
+    appendQyverdanLog(`DIALING ${dialNum}...`);
+    isDialing = true;
+
+    const plan = playModemSound(digits);
+    // 오디오 미지원 환경 대비: 짧게 대기
+    const T = plan || { total: 2, ringAt: 0.5, answerAt: 1, hsAt: 1.5, probeAt: 1.7, trainAt: 1.8, hsEnd: 2 };
+    const at = (sec, fn) => dialTimers.push(setTimeout(fn, sec * 1000));
+
+    at(T.ringAt, () => appendQyverdanLog('RINGING...'));
+    at(T.answerAt, () => appendQyverdanLog('CARRIER DETECTED'));
+    at(T.hsAt, () => appendQyverdanLog('V.8 NEGOTIATION (V.34 33.6K) ...'));
+    at(T.probeAt, () => appendQyverdanLog('LINE PROBING ...'));
+    at(T.trainAt, () => appendQyverdanLog('TRAINING ...'));
+    at(T.total, () => {
+      isDialing = false;
+      dialCtx = null;
+      appendQyverdanLog('CONNECT 33600/ARQ/V34/LAPM/V42BIS');
+      isQyverdanConnected = true;
+      qyverdanConnectedSeconds = 0;
+
+      if (digits === AUTO_CONNECT_NUMBER) {
+        appendQyverdanLog('*** 큐버단 통신(QYVER-NET / 큐버단 연구회) 호스트에 연결되었습니다. ***');
+        dialTimers.push(setTimeout(showHostLogin, 1200));
+      } else {
+        appendQyverdanLog('*** 가상 사설 BBS(QYVERDAN-HOST)에 접속되었습니다. (종료: ATH / 도스복귀: EXIT) ***');
+      }
+    });
+  }
+
+  function handleqyverdanmand(rawCmd) {
+    const cmd = rawCmd.trim();
+    const upper = cmd.toUpperCase();
+
+    if (cmd !== '') {
+      appendQyverdanLog(cmd);
+    }
+
+    if (upper === '') {
+      qyverdanTerminal.scrollTop = qyverdanTerminal.scrollHeight;
+      return;
+    }
+
+    if (isDialing && upper !== 'ATH' && upper !== 'EXIT' && upper !== 'QUIT') {
+      appendQyverdanLog('(접속 시도 중... 취소: ATH)');
+      return;
+    }
+
+    if (upper === 'ATZ' || upper === 'AT') {
+      if (qyverdanModemPort === MODEM_REAL_PORT) {
+        qyverdanModemInit = true;
+        appendQyverdanLog('OK');
+      } else {
+        qyverdanModemInit = false;
+        modemFail();
+      }
+    } else if (upper.startsWith('ATDT')) {
+      const dm = upper.match(/^ATDT\s*([0-9\-]+)$/);
+      const digits = dm ? dm[1].replace(/\D/g, '') : '';
+      if (qyverdanModemPort !== MODEM_REAL_PORT || !qyverdanModemInit) {
+        modemFail();
+      } else if (digits === AUTO_CONNECT_NUMBER) {
+        startDialing(digits);
+      } else {
+        appendQyverdanLog('ERROR');
+      }
+    } else if (upper === 'SETUP') {
+      openQyverdanSetup();
+    } else if (upper === 'ATH' || upper === 'NO CARRIER') {
+      abortDialing();
+      isQyverdanConnected = false;
+      qyverdanConnectedSeconds = 0;
+      qyverdanConnStatus.textContent = '연결 0:00';
+      appendQyverdanLog('NO CARRIER');
+    } else if (upper === 'HELP' || upper === '?') {
+      appendQyverdanLog('[큐버단 통신 5.3 명령어] ATZ (모뎀초기화), ATDT 01234 (전화접속), ATH (연결종료), CLS (화면지움), EXIT (도스복귀), Alt+P, F2 또는 SETUP (환경설정)');
+    } else if (upper === 'CLS' || upper === 'CLEAR') {
+      qyverdanLogs.innerHTML = '';
+    } else if (upper === 'EXIT' || upper === 'QUIT' || upper === 'ALT+X') {
+      closeqyverdanToDos();
+      return;
+    } else {
+      appendQyverdanLog(isQyverdanConnected ? `[HOST] 명령 '${cmd}' 수신됨 (도움말: HELP)` : 'ERROR (도움말: HELP, 접속: ATDT 01234, 종료: EXIT)');
+    }
+
+    qyverdanTerminal.scrollTop = qyverdanTerminal.scrollHeight;
+  }
+
+  // =========================================================
+  // Keyboard & Mouse Controls
+  // =========================================================
+  document.getElementById('screen-container').addEventListener('click', () => {
+    if (isBooting) return;
+    if (isQyverdanOpen) {
+      qyverdanHiddenInput.focus();
+    } else if (!isXdirOpen) {
+      hiddenInput.focus();
+    }
+  });
+
+  document.getElementById('btn-reboot').addEventListener('click', () => {
+    startBootSequence();
+  });
+
+  // DOS 프롬프트는 영문 입력만 허용 (출력 가능한 ASCII 외 문자 제거)
+  function sanitizeDosInput() {
+    const clean = hiddenInput.value.replace(/[^\x20-\x7E]/g, '');
+    if (clean !== hiddenInput.value) hiddenInput.value = clean;
+  }
+
+  function syncDosInput() {
+    currentInput = hiddenInput.value;
+    if (promptSpan) promptSpan.textContent = currentInput;
+    dosView.scrollTop = dosView.scrollHeight;
+  }
+
+  // QWERTY 물리 키 -> ASCII 문자 변환표
+  const CODE_NORMAL = {
+    Space: ' ', Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']',
+    Backslash: '\\', Semicolon: ';', Quote: "'", Comma: ',', Period: '.',
+    Slash: '/', Backquote: '`', NumpadAdd: '+', NumpadSubtract: '-',
+    NumpadMultiply: '*', NumpadDivide: '/', NumpadDecimal: '.'
+  };
+  const CODE_SHIFT = {
+    Minus: '_', Equal: '+', BracketLeft: '{', BracketRight: '}',
+    Backslash: '|', Semicolon: ':', Quote: '"', Comma: '<', Period: '>',
+    Slash: '?', Backquote: '~'
+  };
+  const DIGIT_SHIFT = ')!@#$%^&*(';
+
+  function keyEventToAscii(e) {
+    const c = e.code || '';
+    if (/^Key[A-Z]$/.test(c)) {
+      const ch = c.charAt(3).toLowerCase();
+      const upper = e.shiftKey !== e.getModifierState('CapsLock');
+      return upper ? ch.toUpperCase() : ch;
+    }
+    if (/^Digit[0-9]$/.test(c)) {
+      const n = Number(c.charAt(5));
+      return e.shiftKey ? DIGIT_SHIFT[n] : String(n);
+    }
+    if (/^Numpad[0-9]$/.test(c)) return c.charAt(6);
+    if (e.shiftKey && CODE_SHIFT[c]) return CODE_SHIFT[c];
+    if (CODE_NORMAL[c]) return CODE_NORMAL[c];
+    return null;
+  }
+
+  hiddenInput.addEventListener('compositionstart', (e) => {
+    e.preventDefault();
+    sanitizeDosInput();
+  });
+  hiddenInput.addEventListener('compositionupdate', sanitizeDosInput);
+  hiddenInput.addEventListener('compositionend', () => {
+    sanitizeDosInput();
+    currentInput = hiddenInput.value;
+    if (promptSpan) promptSpan.textContent = currentInput;
+  });
+  hiddenInput.addEventListener('beforeinput', (e) => {
+    if (e.data && /[^\x20-\x7E]/.test(e.data)) e.preventDefault();
+  });
+
+  hiddenInput.addEventListener('input', (e) => {
+    if (isBooting || isXdirOpen || isQyverdanOpen) return;
+    sanitizeDosInput();
+    currentInput = e.target.value;
+    if (promptSpan) {
+      promptSpan.textContent = currentInput;
+    }
+    dosView.scrollTop = dosView.scrollHeight;
+  });
+
+  // QYVERDAN 입력: 하단 <영문>/<한글> 표시와 실제 입력 문자를 일치시킴
+  // PC에서는 OS IME를 끄고(readOnly) 물리 키를 직접 조합. 터치 기기는 기본 키보드 사용.
+  const isTouchDevice = window.matchMedia('(pointer: coarse)').matches;
+  qyverdanHiddenInput.readOnly = !isTouchDevice;
+  let qyverdanKeys = [];   // 입력한 낱자(영문 문자 또는 한글 자모)
+
+  const DUBEOL = {
+    q:'ㅂ', w:'ㅈ', e:'ㄷ', r:'ㄱ', t:'ㅅ', y:'ㅛ', u:'ㅕ', i:'ㅑ', o:'ㅐ', p:'ㅔ',
+    a:'ㅁ', s:'ㄴ', d:'ㅇ', f:'ㄹ', g:'ㅎ', h:'ㅗ', j:'ㅓ', k:'ㅏ', l:'ㅣ',
+    z:'ㅋ', x:'ㅌ', c:'ㅊ', v:'ㅍ', b:'ㅠ', n:'ㅜ', m:'ㅡ'
+  };
+  const DUBEOL_SHIFT = { q:'ㅃ', w:'ㅉ', e:'ㄸ', r:'ㄲ', t:'ㅆ', o:'ㅒ', p:'ㅖ' };
+  const CHO = 'ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ';
+  const JUNG = 'ㅏㅐㅑㅒㅓㅔㅕㅖㅗㅘㅙㅚㅛㅜㅝㅞㅟㅠㅡㅢㅣ';
+  const JONG = ['', ...'ㄱㄲㄳㄴㄵㄶㄷㄹㄺㄻㄼㄽㄾㄿㅀㅁㅂㅄㅅㅆㅇㅈㅊㅋㅌㅍㅎ'];
+  const JUNG_PAIR = { 'ㅗㅏ':'ㅘ', 'ㅗㅐ':'ㅙ', 'ㅗㅣ':'ㅚ', 'ㅜㅓ':'ㅝ', 'ㅜㅔ':'ㅞ', 'ㅜㅣ':'ㅟ', 'ㅡㅣ':'ㅢ' };
+  const JONG_PAIR = { 'ㄱㅅ':'ㄳ', 'ㄴㅈ':'ㄵ', 'ㄴㅎ':'ㄶ', 'ㄹㄱ':'ㄺ', 'ㄹㅁ':'ㄻ', 'ㄹㅂ':'ㄼ', 'ㄹㅅ':'ㄽ', 'ㄹㅌ':'ㄾ', 'ㄹㅍ':'ㄿ', 'ㄹㅎ':'ㅀ', 'ㅂㅅ':'ㅄ' };
+
+  function composeHangul(keys) {
+    let out = '', cho = '', jung = '', jong = [];
+    const flush = () => {
+      if (cho && jung) {
+        const t = jong.length === 2 ? JONG_PAIR[jong.join('')] : (jong[0] || '');
+        out += String.fromCharCode(0xAC00 + (CHO.indexOf(cho) * 21 + JUNG.indexOf(jung)) * 28 + JONG.indexOf(t));
+      } else {
+        out += cho || jung;
+      }
+      cho = ''; jung = ''; jong = [];
+    };
+    for (const k of keys) {
+      if (JUNG.includes(k)) {
+        if (jong.length) {            // 받침을 다음 글자의 초성으로 이동
+          const next = jong.pop();
+          flush();
+          cho = next; jung = k;
+        } else if (jung) {
+          if (JUNG_PAIR[jung + k]) jung = JUNG_PAIR[jung + k];
+          else { flush(); jung = k; }
+        } else {
+          jung = k;
+        }
+      } else if (CHO.includes(k)) {
+        if (cho && jung && !jong.length && JONG.includes(k)) jong.push(k);
+        else if (jong.length === 1 && JONG_PAIR[jong[0] + k]) jong.push(k);
+        else { flush(); cho = k; }
+      } else {
+        flush();
+        out += k;
+      }
+    }
+    flush();
+    return out;
+  }
+
+  function isHangulMode() {
+    return qyverdanLangMode.textContent.includes('한글');
+  }
+
+  function setLangMode(hangul) {
+    qyverdanLangMode.textContent = hangul ? '<한글>-2' : '<영문>-2';
+  }
+
+  function renderQyverdanInput() {
+    qyverdanHiddenInput.value = composeHangul(qyverdanKeys);
+    setQyverdanTyped(qyverdanHiddenInput.value);
+    qyverdanTerminal.scrollTop = qyverdanTerminal.scrollHeight;
+  }
+
+  qyverdanHiddenInput.addEventListener('input', (e) => {
+    if (!isQyverdanOpen) return;
+    // 터치 키보드: 마지막으로 입력한 문자에 맞춰 표시 변경
+    const last = e.data ? e.data.slice(-1) : '';
+    if (/[ㄱ-ㅣ가-힣]/.test(last)) setLangMode(true);
+    else if (/[A-Za-z]/.test(last)) setLangMode(false);
+    qyverdanKeys = Array.from(e.target.value);
+    setQyverdanTyped(e.target.value);
+    qyverdanTerminal.scrollTop = qyverdanTerminal.scrollHeight;
+  });
+
+  window.addEventListener('keydown', (e) => {
+    // Ctrl + Alt + Delete -> Reboot
+    if (e.ctrlKey && e.altKey && e.key === 'Delete') {
+      e.preventDefault();
+      startBootSequence();
+      return;
+    }
+
+    if (isBooting) {
+      if (typeAhead && !e.ctrlKey && !e.altKey && !e.metaKey && typeAhead.length < 120) {
+        if (e.code === 'Backspace') { e.preventDefault(); typeAhead.push('\b'); }
+        else if (e.key === 'Enter') { e.preventDefault(); typeAhead.push('\n'); }
+        else {
+          const ch = keyEventToAscii(e);
+          if (ch !== null) { e.preventDefault(); typeAhead.push(ch); }
+        }
+      }
+      return;
+    }
+
+    // 1. Inside QYVERDAN v5.3 Emulator
+    if (isQyverdanOpen) {
+      if (e.altKey && e.code === 'KeyX') {
+        e.preventDefault();
+        closeqyverdanToDos();
+        return;
+      }
+      // 환경설정 대화상자 (Alt+P)
+      if (qyverdanSetupOpen) {
+        e.preventDefault();
+        if (e.key === 'Escape') {
+          closeQyverdanSetup();
+        } else if (e.key === 'Enter') {
+          saveQyverdanSetup();
+        } else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') {
+          qyverdanSetupSel = Math.max(1, qyverdanSetupSel - 1);
+          renderSetupPorts();
+        } else if (e.key === 'ArrowDown' || e.key === 'ArrowRight') {
+          qyverdanSetupSel = Math.min(4, qyverdanSetupSel + 1);
+          renderSetupPorts();
+        } else if (/^(Digit|Numpad)[1-4]$/.test(e.code)) {
+          qyverdanSetupSel = parseInt(e.code.slice(-1), 10);
+          renderSetupPorts();
+        }
+        return;
+      }
+      if (e.key === 'F2' || (e.altKey && !e.ctrlKey && (e.code === 'KeyP' || e.keyCode === 80 || /^[pPㅔ]$/.test(e.key)))) {
+        e.preventDefault();
+        if (!e.repeat) openQyverdanSetup();
+        return;
+      }
+      // 로그인 화면에서 F1: 도움말
+      if (qyverdanLoginStage && e.key === 'F1') {
+        e.preventDefault();
+        if (!e.repeat) hostHelp();
+        return;
+      }
+      // 로그인 화면에서 Esc: 접속 끊기
+      if (qyverdanLoginStage && e.key === 'Escape') {
+        e.preventDefault();
+        hostHangUp();
+        return;
+      }
+      // 한/영 전환: Shift+Space 또는 한/영 키
+      if ((e.shiftKey && e.code === 'Space') ||
+          e.key === 'HangulMode' || e.code === 'Lang1' || e.code === 'AltRight') {
+        e.preventDefault();
+        if (!e.repeat) setLangMode(!isHangulMode());
+        return;
+      }
+      qyverdanHiddenInput.focus();
+      if (qyverdanHiddenInput.readOnly && !e.ctrlKey && !e.altKey && !e.metaKey) {
+        if (e.code === 'Backspace') {
+          e.preventDefault();
+          qyverdanKeys.pop();
+          renderQyverdanInput();
+          return;
+        }
+        let ch = keyEventToAscii(e);
+        if (ch !== null) {
+          e.preventDefault();
+          if (isHangulMode() && /^Key[A-Z]$/.test(e.code)) {
+            const k = e.code.charAt(3).toLowerCase();
+            ch = (e.shiftKey && DUBEOL_SHIFT[k]) || DUBEOL[k];
+          }
+          qyverdanKeys.push(ch);
+          renderQyverdanInput();
+          return;
+        }
+      }
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        const cmdVal = qyverdanHiddenInput.value;
+        qyverdanHiddenInput.value = '';
+        setQyverdanTyped('');
+        qyverdanKeys = [];
+        if (qyverdanLoginStage) {
+          handleLoginInput(cmdVal);
+        } else {
+          handleqyverdanmand(cmdVal);
+        }
+      }
+      return;
+    }
+
+    // 2. Inside XDIR TUI (편집기는 도스 프롬프트의 EDIT 로도 열리므로 isEditorOpen 도 포함)
+    if (isXdirOpen || isEditorOpen) {
+      if (isEditorOpen) {
+        if (e.key === 'F2') {
+          e.preventDefault();
+          if (!e.repeat) saveDosEditor();
+        } else if (e.key === 'F1') {
+          e.preventDefault();
+          toggleEditorHelp();
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          if (editorHelpBox.style.display === 'block') toggleEditorHelp();
+          else closeDosEditor();
+        }
+        return;
+      }
+      if (isXdirHelpOpen) {                       // F1 도움말 팝업: ESC 로만 닫힘
+        e.preventDefault();
+        if (e.key === 'Escape') closeXdirHelp();
+        return;
+      }
+      if (isModalOpen) {
+        if (isDosErrorOpen) {
+          e.preventDefault();
+          if (isFloppyPrompt) { floppyKey(e); return; }
+          if (isQyverdanFixPrompt) {
+            if (!qyverdanFixReady) return;
+            const k = e.key.toLowerCase();
+            if (e.code === 'KeyY' || k === 'y' || k === 'ㅛ') {          // Y : 자동 수정 후 바로 정상 실행
+              closeModal();
+              qyverdanFixed = true;
+              openqyverdan();
+            } else if (e.code === 'KeyN' || k === 'n' || k === 'ㅜ') {   // N : 수정 없이 XDIR 복귀
+              closeModal();
+            }
+            return;
+          }
+          if (['Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'NumLock'].includes(e.key)) return;
+          closeModal();
+          return;
+        }
+        if (e.key === 'Escape' || e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          closeModal();
+        }
+        return;
+      }
+
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        if (selectedIndex < activeItems.length - 1) {
+          selectedIndex++;
+          renderXdirPanels();
+        }
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        if (selectedIndex > 0) {
+          selectedIndex--;
+          renderXdirPanels();
+        }
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        if (selectedIndex < leftLimit() && activeItems.length > leftLimit()) {
+          selectedIndex = Math.min(selectedIndex + leftLimit(), activeItems.length - 1);
+          renderXdirPanels();
+        }
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        if (selectedIndex >= leftLimit()) {
+          selectedIndex = selectedIndex - leftLimit();
+          renderXdirPanels();
+        }
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        activateSelectedItem();
+      } else if (e.key === 'Escape' || e.key === 'F10') {
+        e.preventDefault();
+        closeXdirToDos();
+      } else if (e.key === 'F1') {
+        e.preventDefault();
+        openXdirHelp();
+      }
+      return;
+    }
+
+    // A: / D: 드라이브 변경 시 'Abort, Retry, Fail?' 대기
+    if (dosCritical) {
+      e.preventDefault();
+      dosCriticalKey(e);
+      return;
+    }
+
+    // DIR /P · TYPE · SET 의 'Press any key to continue . . .' 대기
+    if (isPaging) {
+      e.preventDefault();
+      if (['Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'NumLock'].includes(e.key)) return;
+      if (e.ctrlKey && e.code === 'KeyC') {
+        pagerQueue = [];
+        isPaging = false;
+        appendDosLine('^C');
+        createPrompt();
+        return;
+      }
+      pagerNext();
+      return;
+    }
+
+    // 3. Inside DOS Prompt
+    // 한글 IME 처리 키 / 조합 중 입력 차단 (영문만 허용)
+    hiddenInput.focus();
+
+    // Out of memory 자동 수정 질문: Y / N 을 누르면 Enter 없이 바로 처리
+    if (dosFixAsk && !e.ctrlKey && !e.altKey && !e.metaKey && (e.code === 'KeyY' || e.code === 'KeyN')) {
+      e.preventDefault();
+      const yes = e.code === 'KeyY';
+      hiddenInput.value = '';
+      currentInput = '';
+      handleDosCommand(yes ? 'Y' : 'N');
+      return;
+    }
+
+    // 물리 키(e.code) 기준으로 영문을 직접 입력 -> 한/영 상태와 무관하게 항상 영문
+    if (!e.ctrlKey && !e.altKey && !e.metaKey) {
+      if (e.code === 'Backspace') {
+        e.preventDefault();
+        hiddenInput.value = hiddenInput.value.slice(0, -1);
+        syncDosInput();
+        return;
+      }
+      const ch = keyEventToAscii(e);
+      if (ch !== null) {
+        e.preventDefault();
+        hiddenInput.value += ch;
+        syncDosInput();
+        return;
+      }
+    }
+    // 그 외 IME 처리 키(한자/한영 등)는 차단
+    if (e.key === 'Process' || e.isComposing || e.keyCode === 229) {
+      e.preventDefault();
+      sanitizeDosInput();
+      return;
+    }
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      const cmdToRun = hiddenInput.value;
+      hiddenInput.value = '';
+      currentInput = '';
+      handleDosCommand(cmdToRun);
+    }
+  });
+
+  // Live Retro Clocks
+  setInterval(() => {
+    const now = new Date();
+    const days = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
+    const dayName = 'THU';   // 97-10-30 은 목요일 (날짜 고정)
+    let hrs24 = now.getHours();
+    const ampm = hrs24 >= 12 ? 'pm' : 'am';
+    let hrs12 = hrs24 % 12 || 12;
+    const mins = String(now.getMinutes()).padStart(2, '0');
+    const secs = String(now.getSeconds()).padStart(2, '0');
+
+    clockEl.textContent = `97-10-30 ${dayName} ${String(hrs12).padStart(2, '0')}:${mins}:${secs}${ampm}`;
+    qyverdanClock.textContent = `${String(hrs24).padStart(2, '0')}:${mins}:${secs}`;
+  }, 1000);
+
+
+  // =========================================================
+  // 4. PARK.EXE Execution & Power-Off Shutdown Sequence
+  // =========================================================
+  function runParkExe() {
+    clearBootTimers();
+    abortDialing();
+    isBooting = true;
+    isXdirOpen = false;
+    isModalOpen = false;
+    isQyverdanOpen = false;
+    isEditorOpen = false;
+
+    tuiModal.style.display = 'none';
+    editorModal.style.display = 'none';
+    dosView.style.display = 'none';
+    xdirView.style.display = 'none';
+    qyverdanView.style.display = 'none';
+
+    const parkView = document.getElementById('park-view');
+    if (parkView) {
+      parkView.style.display = 'flex';
+    }
+
+    setTimeout(() => {
+      try {
+        window.close();
+      } catch (e) {}
+
+      // 보안 정책으로 창이 닫히지 않을 경우 즉시 검은 화면(전원 꺼짐 연출) 전환
+      document.body.innerHTML = '';
+      document.body.style.backgroundColor = '#000000';
+      document.body.style.margin = '0';
+      document.body.style.padding = '0';
+      document.body.style.overflow = 'hidden';
+      try {
+        window.location.replace('about:blank');
+      } catch (e) {}
+    }, 2000);
+  }
+
+  // Start on load
+  startBootSequence();
+</script>
+</body>
+</html>
