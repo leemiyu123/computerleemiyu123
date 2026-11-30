@@ -257,6 +257,12 @@
   }
   /* 가상 키보드 대응: iOS 는 글자 크기 16px 미만 입력창에 포커스하면 화면을 확대함 → 방지 */
   #hidden-input, #qyverdan-hidden-input, #hidden-ime-input { font-size: 16px; }
+  /* 가상 키보드 대응: 숨김 입력창을 화면(뷰포트) 기준 고정 위치에 둠.
+     문서 안(absolute)에 두면 크롬이 글자를 입력할 때마다 그 입력창이 보이도록 페이지를 되돌려 스크롤해서,
+     자동 스크롤과 번갈아 싸우며 화면이 위아래로 깜빡임 */
+  #hidden-input, #qyverdan-hidden-input, #hidden-ime-input {
+    position: fixed !important; top: 0 !important; left: 0 !important; right: auto !important; bottom: auto !important;
+  }
 </style>
 </head>
 <body>
