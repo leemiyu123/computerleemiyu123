@@ -1,0 +1,588 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<script>
+/* 가상 키보드 대응 1: focus() 가 페이지를 제멋대로 스크롤하지 않게 함 (스크롤 위치는 아래 kbFit 가 관리) */
+(function () {
+  var f = HTMLElement.prototype.focus;
+  HTMLElement.prototype.focus = function (o) { return f.call(this, Object.assign({ preventScroll: true }, o || {})); };
+})();
+</script>
+<title>QyverVM - QyverOS 3.1 (Standard)</title>
+<!-- 웹폰트: Neo둥근모 (SIL OFL 1.1, 공식 웹 폰트 키트, jsDelivr CDN). 불러오지 못하면 굴림체 등으로 대체됩니다. -->
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/neodgm/neodgm-webfont@latest/neodgm/style.css">
+<style>
+  :root {
+    --font-main: 'NeoDunggeunmo', 'GulimChe', '굴림체', 'DotumChe', '돋움체', 'Gulim', '굴림', 'Malgun Gothic', '맑은 고딕', 'Apple SD Gothic Neo', 'Noto Sans Mono CJK KR', 'Consolas', 'Courier New', monospace;
+  }
+
+  * {
+    box-sizing: border-box;
+    user-select: none;
+  }
+
+  body {
+    margin: 0;
+    padding: 16px 0;
+    background-color: #3a3a45;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    min-height: 100vh;
+    font-family: var(--font-main);
+    overflow-x: hidden;
+  }
+
+  /* Win32 Dark Window Frame */
+  .vm-window {
+    width: 820px;
+    max-width: 98vw;
+    background-color: #2d2d30;
+    border: 1px solid;
+    border-color: #5a5a60 #08080a #08080a #5a5a60;
+    padding: 2px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* Title Bar */
+  .title-bar {
+    height: 22px;
+    margin-bottom: 3px;
+    background: linear-gradient(to right, #17171a, #3c3c43);
+    display: flex;
+    align-items: center;
+    padding: 0 2px 0 4px;
+    gap: 6px;
+  }
+
+  .title-icon {
+    width: 16px;
+    height: 16px;
+    flex-shrink: 0;
+  }
+
+  .title-text {
+    flex: 1;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-family: var(--font-main);
+    font-size: 16px;
+    line-height: 20px;
+    font-weight: normal;
+    color: #f0f0f0;
+    letter-spacing: 0;
+  }
+
+  .title-btns {
+    display: flex;
+    flex-shrink: 0;
+  }
+
+  .win-btn {
+    width: 18px;
+    height: 16px;
+    background-color: #3e3e42;
+    color: #e8e8e8;
+    border: 1px solid;
+    border-color: #77777e #0c0c0e #0c0c0e #77777e;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .win-btn svg {
+    width: 10px;
+    height: 10px;
+    fill: none;
+    stroke: currentColor;
+    shape-rendering: crispEdges;
+  }
+
+  .win-btn svg.icon-round {
+    shape-rendering: geometricPrecision;
+  }
+
+  .win-btn:hover {
+    background-color: #505056;
+  }
+
+  .win-btn:active {
+    border-color: #0c0c0e #77777e #77777e #0c0c0e;
+    background-color: #333337;
+  }
+
+  .win-btn:active svg {
+    transform: translate(1px, 1px);
+  }
+
+  .win-btn.btn-close {
+    margin-left: 2px;
+  }
+
+  /* Inner Bezel & CRT Screen */
+  .screen-bezel {
+    border: 2px solid;
+    border-color: #0c0c0e #55555c #55555c #0c0c0e;
+    background-color: #000;
+  }
+
+  /* 실제 DOS/BIOS 검정 화면 스타일 */
+  .crt-screen {
+    width: 100%;
+    min-height: 550px;
+    background-color: #0a0c0e;
+    color: #ffffff;
+    font-family: var(--font-main);
+    font-size: 16px;
+    line-height: 1.4;
+    letter-spacing: 0;
+    font-kerning: none;
+    -webkit-font-smoothing: none;
+    -moz-osx-font-smoothing: grayscale;
+    position: relative;
+    overflow: hidden;
+    box-shadow: inset 0 0 14px rgba(0, 0, 0, 0.92);
+    padding: 12px 18px 14px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    outline: none;
+  }
+
+  /* Subtle CRT Scanlines */
+  .crt-screen::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+      rgba(18, 16, 16, 0) 50%,
+      rgba(0, 0, 0, 0.12) 50%
+    );
+    background-size: 100% 3px;
+    pointer-events: none;
+    z-index: 50;
+  }
+
+  .bios-top {
+    display: flex;
+    justify-content: space-between;
+    color: #ffffff;
+  }
+
+  .dos-divider {
+    color: #888888;
+    margin: 6px 0;
+    white-space: pre;
+    overflow: hidden;
+  }
+
+  /* 고대비 컬러 팔레트 (하얀색 기본 + 하늘색 강조) */
+  .dos-white {
+    color: #ffffff;
+    font-weight: normal;
+  }
+
+  .dos-cyan {
+    color: #4dd0e1;
+  }
+
+  .dos-list {
+    margin-top: 8px;
+  }
+
+  .dos-item {
+    margin-bottom: 10px;
+  }
+
+  .dos-item:last-child {
+    margin-bottom: 4px;
+  }
+
+  .dos-prompt-area {
+    flex-shrink: 0;
+    margin-top: 8px;
+    padding-bottom: 2px;
+  }
+
+  .dos-log-line {
+    min-height: 21px;
+    white-space: pre-wrap;
+    word-break: break-all;
+  }
+
+  /* 배경색 및 테두리 제거 */
+  .boot-quick-btn {
+    color: #4dd0e1;
+    background: none;
+    border: none;
+    padding: 0;
+    font-weight: normal;
+    cursor: pointer;
+  }
+
+  .boot-quick-btn:hover {
+    text-decoration: underline;
+  }
+
+  /* 터치 기기용 boot 버튼 (JS 가 터치 기기에서만 생성) */
+  .quick-row { display: flex; flex-wrap: wrap; gap: 10px; padding: 8px 0; }
+  .quick-row button {
+    min-width: 72px;
+    height: 40px;
+    padding: 0 14px;
+    background: #0f2a30;
+    color: #4dd0e1;
+    border: 1px solid #4dd0e1;
+    font-family: inherit;
+    font-size: 16px;
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+  .quick-row button:active { background: #1a4650; }
+
+  /* DOS 밑줄(_) 커서 */
+  .cursor-block {
+    display: inline-block;
+    width: 1ch;
+    height: 3px;
+    background-color: #ffffff;
+    margin-left: 1px;
+    vertical-align: -0.15em;
+    animation: blink 0.85s steps(1) infinite;
+  }
+
+  /* 숨겨진 입력 보조용 input (모바일 및 IME 대응) */
+  #hidden-ime-input {
+    position: absolute;
+    opacity: 0;
+    pointer-events: none;
+    width: 1px;
+    height: 1px;
+    left: -9999px;
+  }
+
+  @keyframes blink {
+    0%, 49% { opacity: 1; }
+    50%, 100% { opacity: 0; }
+  }
+  /* 가상 키보드 대응: iOS 는 글자 크기 16px 미만 입력창에 포커스하면 화면을 확대함 → 방지 */
+  #hidden-input, #qyverdan-hidden-input, #hidden-ime-input { font-size: 16px; }
+  /* 가상 키보드 대응: 숨김 입력창을 화면(뷰포트) 기준 고정 위치에 둠.
+     문서 안(absolute)에 두면 크롬이 글자를 입력할 때마다 그 입력창이 보이도록 페이지를 되돌려 스크롤해서,
+     자동 스크롤과 번갈아 싸우며 화면이 위아래로 깜빡임 */
+  #hidden-input, #qyverdan-hidden-input, #hidden-ime-input {
+    position: fixed !important; top: 0 !important; left: 0 !important; right: auto !important; bottom: auto !important;
+  }
+</style>
+</head>
+<body>
+
+<div class="vm-window">
+  <!-- Win32 Dark Title Bar -->
+  <div class="title-bar">
+    <svg class="title-icon" viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true">
+      <rect x="1" y="2" width="14" height="11" fill="#c8c8cc"/>
+      <rect x="2" y="3" width="12" height="9" fill="#05070a"/>
+      <path d="M3 5h1v1h1v1H4v1H3V7h1V6H3zM6 9h4v1H6z" fill="#4dd0e1"/>
+      <rect x="5" y="14" width="6" height="1" fill="#c8c8cc"/>
+    </svg>
+    <div class="title-text">QyverVM - QyverOS 3.1 (Standard)</div>
+    <div class="title-btns">
+      <div class="win-btn"><svg viewBox="0 0 10 10"><path d="M1 8.5h6" stroke-width="2"/></svg></div>
+      <div class="win-btn"><svg viewBox="0 0 10 10"><path d="M1 1.5h8" stroke-width="2"/><path d="M1.5 2v6.5h7V2"/></svg></div>
+      <div class="win-btn btn-close"><svg class="icon-round" viewBox="0 0 10 10"><path d="M1.5 1.5l7 7M8.5 1.5l-7 7" stroke-width="1.6"/></svg></div>
+    </div>
+  </div>
+
+  <!-- CRT Monitor Screen -->
+  <div class="screen-bezel">
+    <div class="crt-screen" id="dos-screen" tabindex="0">
+      <input type="text" id="hidden-ime-input" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" />
+      <div>
+        <div class="bios-top">
+          <span>QyverVM Modular BIOS v4.51PG, A Qyver Green Ally</span>
+          <span>BIOS Date: 10/30/97</span>
+        </div>
+        <div>Copyright (C) 1984-1997, QyverVM Software, Inc.</div>
+        <div class="dos-divider">--------------------------------------------------------------------------------</div>
+
+        <div class="dos-white">[ 가 상 &nbsp; 도 스 (RETRO-DOS) &nbsp; 이 용 &nbsp; 안 내 ]</div>
+
+        <div class="dos-list">
+          <div class="dos-item">
+            <div>1. 본 화면은 1990년대 PC 및 PC통신 환경을 웹으로 재현한 <span class="dos-cyan">가상의 도스 환경</span>입니다.</div>
+          </div>
+
+          <div class="dos-item">
+            <div>2. 부팅 메시지, 명령어, 메모리 설정(CONFIG.SYS) 및 동작 방식은 체험을 위해</div>
+            <div>&nbsp;&nbsp;&nbsp;각색되었으며 <span class="dos-cyan">실제 당시의 운영체제·하드웨어와 100% 일치하지 않습니다.</span></div>
+          </div>
+
+          <div class="dos-item">
+            <div>3. 이용 편의성을 위해 당시 PC 환경의 일부 제약 사항이나 번거로운 기능은</div>
+            <div>&nbsp;&nbsp;&nbsp;<span class="dos-cyan">의도적으로 생략하고 간소화하여 구현했습니다.</span></div>
+          </div>
+
+          <div class="dos-item">
+            <div>4. 모든 작업은 브라우저 내부에서만 동작하며 실제 PC 파일에 영향을 주지 않습니다.</div>
+          </div>
+
+          <div class="dos-item">
+            <div>5. 스피커 볼륨을 미리 확인해주고 타인과 같이 있는 공간에서는 주의하시길 바랍니다.</div>
+          </div>
+
+          <div class="dos-item">
+            <div>6. 수록된 PC통신 프로그램(큐버단 통신)과 호스트 화면은 가상의 연출이며,</div>
+            <div>&nbsp;&nbsp;&nbsp;게시물 글 디자인 및 '좋아요' 등의 수치 표시 역시 <span class="dos-cyan">이용 편의성을 위해 실제와 다르게</span></div>
+            <div>&nbsp;&nbsp;&nbsp;<span class="dos-cyan">구성되었습니다.</span></div>
+          </div>
+
+          <div class="dos-item">
+            <div>7. 본 시스템은 실제 원작 프로그램의 소스코드를 분석·도용하여 제작한 것이 아니며,</div>
+            <div>&nbsp;&nbsp;&nbsp;<span class="dos-cyan">AI를 활용해 당시의 화면 구성과 분위기를 참고하여 새롭게 구현한 창작물</span>입니다.</div>
+          </div>
+        </div>
+
+        <div class="dos-divider">--------------------------------------------------------------------------------</div>
+      </div>
+
+      <div class="dos-prompt-area" id="prompt-area">
+        <div>시스템을 시작하려면 아래 프롬프트에 <span class="boot-quick-btn" id="quick-boot-btn" title="클릭하여 즉시 실행">boot</span> 를 입력하고 Enter를 누르십시오.</div>
+        <div id="terminal-history" style="margin-top: 4px;"></div>
+        <div class="dos-log-line" id="active-prompt"><span class="dos-cyan">BOOT:\&gt;</span><span id="typed-text" class="dos-white"></span><span class="cursor-block" id="cursor"></span></div>
+        <div class="quick-row" id="quick-row"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  const screenEl = document.getElementById('dos-screen');
+  const hiddenInput = document.getElementById('hidden-ime-input');
+  const typedText = document.getElementById('typed-text');
+  const historyEl = document.getElementById('terminal-history');
+  const activePrompt = document.getElementById('active-prompt');
+  const cursorEl = document.getElementById('cursor');
+  const quickBootBtn = document.getElementById('quick-boot-btn');
+
+  let currentInput = '';
+  let isRedirecting = false;
+
+  // 영문 입력 강제: PC는 readOnly 로 OS IME(한/영)를 끄고 물리 키로 입력, 터치 기기는 영문 키보드 유도
+  if (window.matchMedia('(pointer: coarse)').matches) {
+    hiddenInput.type = 'password';
+  } else {
+    hiddenInput.readOnly = true;
+  }
+
+  function focusTerminal() {
+    if (isRedirecting) return;
+    screenEl.focus();
+    hiddenInput.focus();
+  }
+
+  document.addEventListener('click', focusTerminal);
+
+  function bootNow() {
+    if (isRedirecting) return;
+    currentInput = 'boot';
+    renderInput();
+    runCommand('boot');
+  }
+
+  quickBootBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    bootNow();
+  });
+
+  // 터치 기기에서만 boot 버튼 표시 (PC 화면은 그대로)
+  const quickRowEl = document.getElementById('quick-row');
+  if (window.matchMedia('(pointer: coarse)').matches) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = 'boot';
+    b.addEventListener('click', (e) => { e.stopPropagation(); bootNow(); });
+    quickRowEl.appendChild(b);
+  }
+
+  const CODE_NORMAL = {
+    Space: ' ', Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']',
+    Backslash: '\\', Semicolon: ';', Quote: "'", Comma: ',', Period: '.',
+    Slash: '/', Backquote: '`'
+  };
+  const CODE_SHIFT = {
+    Minus: '_', Equal: '+', BracketLeft: '{', BracketRight: '}',
+    Backslash: '|', Semicolon: ':', Quote: '"', Comma: '<', Period: '>',
+    Slash: '?', Backquote: '~'
+  };
+  const DIGIT_SHIFT = ')!@#$%^&*(';
+
+  function keyEventToAscii(e) {
+    const c = e.code || '';
+    if (/^Key[A-Z]$/.test(c)) {
+      const ch = c.charAt(3).toLowerCase();
+      const upper = e.shiftKey !== (e.getModifierState && e.getModifierState('CapsLock'));
+      return upper ? ch.toUpperCase() : ch;
+    }
+    if (/^Digit[0-9]$/.test(c)) {
+      const n = Number(c.charAt(5));
+      return e.shiftKey ? DIGIT_SHIFT[n] : String(n);
+    }
+    if (/^Numpad[0-9]$/.test(c)) return c.charAt(6);
+    if (c === 'NumpadDecimal') return '.';
+    if (e.shiftKey && CODE_SHIFT[c]) return CODE_SHIFT[c];
+    if (CODE_NORMAL[c]) return CODE_NORMAL[c];
+
+    // e.code가 지원되지 않는 브라우저/모바일 폴백
+    if (e.key && e.key.length === 1 && /^[\x20-\x7E]$/.test(e.key)) {
+      return e.key;
+    }
+    return null;
+  }
+
+  function renderInput() {
+    typedText.textContent = currentInput;
+  }
+
+  function appendHistory(text, className = '') {
+    const div = document.createElement('div');
+    div.className = 'dos-log-line ' + className;
+    div.textContent = text;
+    historyEl.appendChild(div);
+    while (historyEl.children.length > 2) {
+      historyEl.removeChild(historyEl.firstChild);
+    }
+  }
+
+  function runCommand(raw) {
+    const cmd = raw.trim();
+    const upper = cmd.toUpperCase();
+    appendHistory('BOOT:\\>' + cmd);
+    currentInput = '';
+    hiddenInput.value = '';
+    renderInput();
+
+    if (upper === '') return;
+
+    // 한글 자판 상태로 'boot'를 입력한 경우('ㅠㅐㅐㅅ')도 유연하게 허용
+    if (upper === 'BOOT' || upper === 'BOOT.EXE' || cmd === 'ㅠㅐㅐㅅ') {
+      isRedirecting = true;
+      quickRowEl.remove();
+      if (cursorEl) cursorEl.remove();
+      activePrompt.innerHTML = 'Loading RETRO-DOS boot sector...';
+      setTimeout(() => {
+        window.location.href = 'dos1.html';
+      }, 450);
+      return;
+    }
+
+    if (upper === 'CLS' || cmd === 'ㅊㅣㄴ') {
+      historyEl.innerHTML = '';
+      return;
+    }
+
+    appendHistory('Bad command or file name - Type BOOT to start.', 'dos-cyan');
+  }
+
+  window.addEventListener('keydown', (e) => {
+    if (isRedirecting) return;
+    if (e.ctrlKey || e.altKey || e.metaKey) return;
+
+    if (e.key === 'Backspace' || e.code === 'Backspace') {
+      e.preventDefault();
+      currentInput = currentInput.slice(0, -1);
+      hiddenInput.value = '';
+      renderInput();
+      return;
+    }
+
+    if (e.key === 'Enter' || e.code === 'Enter' || e.code === 'NumpadEnter') {
+      e.preventDefault();
+      runCommand(currentInput);
+      return;
+    }
+
+    const ch = keyEventToAscii(e);
+    if (ch !== null) {
+      e.preventDefault();
+      hiddenInput.value = '';
+      if (currentInput.length < 40) {
+        currentInput += ch;
+        renderInput();
+      }
+    }
+  });
+
+  // 모바일 가상 키보드 입력 폴백 처리
+  hiddenInput.addEventListener('input', () => {
+    if (isRedirecting) return;
+    const val = hiddenInput.value;
+    if (val) {
+      for (const ch of val.replace(/[^\x20-\x7E]/g, '')) {
+        if (currentInput.length < 40) {
+          currentInput += ch;
+        }
+      }
+      hiddenInput.value = '';
+      renderInput();
+    }
+  });
+
+  window.addEventListener('DOMContentLoaded', focusTerminal);
+  window.addEventListener('load', focusTerminal);
+</script>
+<script>
+/* 가상 키보드 대응 2: 키보드가 올라오면 키보드 높이만큼 아래 여백을 늘리고,
+   입력 줄(커서)이 키보드 바로 위에 보이도록 페이지를 자동 스크롤. 레이아웃/너비는 변경하지 않음. */
+(function () {
+  var vv = window.visualViewport;
+  if (!vv) return;
+  var root = document.documentElement;
+  var MARGIN = 10, raf = 0;
+
+  function getTargetRect() {
+    var q = document.getElementById('quick-row');
+    var el = (q && q.childElementCount) ? q : document.getElementById('active-prompt');
+    return el ? el.getBoundingClientRect() : null;
+  }
+
+  function kbHeight() {
+    if (vv.scale > 1.02) return 0;                    // 핀치 확대 중에는 키보드로 보지 않음
+    var h = window.innerHeight - vv.height;
+    return h > 80 ? Math.round(h) : 0;                // 주소창 증감 정도는 무시
+  }
+
+  function fit() {
+    raf = 0;
+    var kb = kbHeight();
+    root.classList.toggle('kb-open', kb > 0);
+    root.style.paddingBottom = kb > 0 ? kb + 'px' : '';
+    if (!kb) return;
+    var r = getTargetRect();
+    if (!r) return;
+    var visTop = vv.offsetTop, visBottom = vv.offsetTop + vv.height - MARGIN;
+    if (r.bottom > visBottom) window.scrollBy(0, r.bottom - visBottom);
+    else if (r.top < visTop) window.scrollBy(0, r.top - visTop - MARGIN);
+  }
+
+  function schedule() { if (!raf) raf = requestAnimationFrame(fit); }
+  function scheduleLater() { schedule(); setTimeout(schedule, 120); setTimeout(schedule, 350); }
+
+  vv.addEventListener('resize', schedule);
+  vv.addEventListener('scroll', schedule);
+  window.addEventListener('orientationchange', scheduleLater);
+  document.addEventListener('focusin', scheduleLater);
+  document.addEventListener('click', scheduleLater);
+  document.addEventListener('touchend', scheduleLater);
+  document.addEventListener('keydown', scheduleLater);
+  document.addEventListener('input', scheduleLater);
+})();
+</script>
+</body>
+</html>
