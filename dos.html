@@ -3,6 +3,13 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<script>
+/* 가상 키보드 대응 1: focus() 가 페이지를 제멋대로 스크롤하지 않게 함 (스크롤 위치는 아래 kbFit 가 관리) */
+(function () {
+  var f = HTMLElement.prototype.focus;
+  HTMLElement.prototype.focus = function (o) { return f.call(this, Object.assign({ preventScroll: true }, o || {})); };
+})();
+</script>
 <title>QyverVM - QyverOS 3.1 (Standard)</title>
 <!-- 웹폰트: Neo둥근모 (SIL OFL 1.1, 공식 웹 폰트 키트, jsDelivr CDN). 불러오지 못하면 굴림체 등으로 대체됩니다. -->
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/neodgm/neodgm-webfont@latest/neodgm/style.css">
@@ -564,12 +571,12 @@
     pointer-events: none;
   }
 
-  /* Bottom Gray Status Bar */
+  /* Bottom Dark Status Bar (상단 타이틀바 다크 테마와 통일) */
   .qyverdan-status-bar {
     height: 24px;
-    background-color: #c8c8c8;
-    color: #000000;
-    border-top: 2px solid #ffffff;
+    background: linear-gradient(to right, #17171a, #3c3c43);
+    color: #ffffff;
+    border-top: 2px solid #5a5a60;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -587,8 +594,9 @@
 
   .qyverdan-stat-cell {
     padding: 0 8px;
-    border-right: 1px solid #777;
-    box-shadow: inset -1px 0 0 #fff;
+    border-right: 1px solid #08080a;
+    box-shadow: inset -1px 0 0 #5a5a60;
+    color: #ffffff;
     height: 18px;
     display: flex;
     align-items: center;
@@ -604,15 +612,15 @@
     display: inline-flex;
     gap: 2px;
     padding: 2px 4px;
-    background-color: #888;
-    border: 1px solid #444;
+    background-color: #1c1c1f;
+    border: 1px solid #08080a;
   }
 
   .qyverdan-led {
     width: 12px;
     height: 10px;
-    background-color: #556b55;
-    border: 1px solid #222;
+    background-color: #2f4a35;
+    border: 1px solid #08080a;
   }
   .qyverdan-led.on {
     background-color: #52e368;
@@ -831,10 +839,10 @@
   .host-body { flex: 1; min-height: 0; padding: 8px 26px 0; overflow: hidden; }
   .host-foot {
     flex: none; height: 24px; display: flex; align-items: center;
-    padding: 0 14px; background-color: #aaaaaa; color: #000000;
-    border-top: 2px solid #ffffff; font-size: 16px; white-space: pre; text-shadow: none;
+    padding: 0 14px; background: linear-gradient(to right, #17171a, #3c3c43); color: #ffffff;
+    border-top: 2px solid #5a5a60; font-size: 16px; white-space: pre; text-shadow: none;
   }
-  .host-foot b { color: #0000a8; }
+  .host-foot b { color: #ffffff; }
   .host-line.host-box { text-align: center; white-space: nowrap; height: 22px; text-shadow: none; }
   /* 글자 하나하나를 고정 폭 칸에 배치 → 폰트가 달라도 오른쪽 테두리가 어긋나지 않음 (한글·박스 문자 = 2칸) */
   .hc { display: inline-block; vertical-align: top; height: 22px; line-height: 22px; text-align: center; white-space: pre; }
@@ -889,6 +897,10 @@
   .setup-info  { margin-top: 8px; color: #333; font-size: 16px; }
   .setup-foot  { background-color: #a8a8a8; border-top: 1px solid #fff; padding: 2px 10px; font-size: 16px; text-align: center; }
 
+  /* 가상 키보드 대응: iOS 는 글자 크기 16px 미만 입력창에 포커스하면 화면을 확대함 → 방지 */
+  #hidden-input, #qyverdan-hidden-input, #hidden-ime-input { font-size: 16px; }
+  /* 키보드가 올라오면 문서 스크롤 허용 (레이아웃·너비는 그대로, 아래쪽 여백만 키보드 높이만큼 추가) */
+  html.kb-open body { overflow-y: auto; overflow-x: hidden; }
 </style>
 </head>
 <body>
@@ -4271,6 +4283,71 @@
 
   // Start on load
   startBootSequence();
+</script>
+<script>
+/* 가상 키보드 대응 2: 키보드가 올라오면 키보드 높이만큼 아래 여백을 늘리고,
+   입력 줄(커서)이 키보드 바로 위에 보이도록 페이지를 자동 스크롤. 레이아웃/너비는 변경하지 않음. */
+(function () {
+  var vv = window.visualViewport;
+  if (!vv) return;
+  var root = document.documentElement;
+  var MARGIN = 10, raf = 0;
+
+  // 지금 글자를 입력 중인 줄(커서가 있는 줄)을 화면 상태에 따라 찾음
+  function getTargetRect() {
+    var el = null;
+    if (isEditorOpen) {                                // 편집기: 캐럿이 있는 줄 (대략)
+      var t = editorTextarea, tr = t.getBoundingClientRect();
+      var line = t.value.substring(0, t.selectionStart).split('\n').length;
+      var y = tr.top + 8 + (line - 1) * 18 - t.scrollTop;
+      y = Math.min(Math.max(y, tr.top), tr.bottom - 18);
+      return { top: y, bottom: y + 18 };
+    }
+    if (isQyverdanOpen) {
+      if (hostView.style.display === 'flex' && hostBody) {   // 호스트 로그인 화면 (ID / 비밀번호 / 선택>)
+        el = (hostCursorEl && hostCursorEl.isConnected) ? hostCursorEl : hostBody.lastElementChild;
+      } else {
+        el = document.getElementById('qyverdan-prompt-row');
+      }
+    } else if (isDosErrorOpen) {
+      el = dosErrorEl.lastElementChild;
+    } else if (!isXdirOpen) {
+      el = dosView.lastElementChild;                   // DOS 프롬프트
+    }
+    return el ? el.getBoundingClientRect() : null;
+  }
+
+  function kbHeight() {
+    if (vv.scale > 1.02) return 0;                    // 핀치 확대 중에는 키보드로 보지 않음
+    var h = window.innerHeight - vv.height;
+    return h > 80 ? Math.round(h) : 0;                // 주소창 증감 정도는 무시
+  }
+
+  function fit() {
+    raf = 0;
+    var kb = kbHeight();
+    root.classList.toggle('kb-open', kb > 0);
+    root.style.paddingBottom = kb > 0 ? kb + 'px' : '';
+    if (!kb) return;
+    var r = getTargetRect();
+    if (!r) return;
+    var visTop = vv.offsetTop, visBottom = vv.offsetTop + vv.height - MARGIN;
+    if (r.bottom > visBottom) window.scrollBy(0, r.bottom - visBottom);
+    else if (r.top < visTop) window.scrollBy(0, r.top - visTop - MARGIN);
+  }
+
+  function schedule() { if (!raf) raf = requestAnimationFrame(fit); }
+  function scheduleLater() { schedule(); setTimeout(schedule, 120); setTimeout(schedule, 350); }
+
+  vv.addEventListener('resize', schedule);
+  vv.addEventListener('scroll', schedule);
+  window.addEventListener('orientationchange', scheduleLater);
+  document.addEventListener('focusin', scheduleLater);
+  document.addEventListener('click', scheduleLater);
+  document.addEventListener('touchend', scheduleLater);
+  document.addEventListener('keydown', scheduleLater);
+  document.addEventListener('input', scheduleLater);
+})();
 </script>
 </body>
 </html>
