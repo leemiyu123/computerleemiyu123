@@ -849,6 +849,18 @@
     color: #ffff55; white-space: pre; overflow: hidden;
   }
 
+  /* 모바일: 통신 화면의 박스(72칸, 긴 줄은 74칸)와 하단 상태줄을 화면 폭에 맞춰 축소 */
+  @media (max-width: 760px) {
+    #qyverdan-view { --hc-w: min(8px, calc((98vw - 20px) / 74)); }
+    .host-body { padding-left: 4px; padding-right: 4px; }
+    .host-foot { padding: 0 4px; }
+    .host-line.host-box { font-size: calc(var(--hc-w) * 2); }
+    .qyverdan-status-bar { padding: 0 2px; font-size: min(16px, 2.5vw); }
+    .qyverdan-stat-cell { padding: 0 0.3em; }
+    .qyverdan-led-box { padding: 2px; }
+    .qyverdan-led { width: 0.5em; }
+  }
+
   /* =========================================================
      QYVERDAN 환경설정 (Alt+P)
      ========================================================= */
@@ -3111,7 +3123,7 @@
   function hostSpacer(n) {
     const sp = document.createElement('span');
     sp.className = 'hc';
-    sp.style.width = (n * 8) + 'px';
+    sp.style.width = `calc(var(--hc-w, 8px) * ${n})`;
     return sp;
   }
 
@@ -3120,7 +3132,7 @@
     Array.from(str).forEach(ch => {
       const c = document.createElement('span');
       c.className = 'hc' + (cls ? ' ' + cls : '');
-      c.style.width = (hostCellW(ch) * 8) + 'px';
+      c.style.width = `calc(var(--hc-w, 8px) * ${hostCellW(ch)})`;
       c.textContent = ch;
       frag.appendChild(c);
     });
