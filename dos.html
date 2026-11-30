@@ -342,6 +342,18 @@
     .col-date { display: none; }
   }
 
+  /* 터치 기기용 Y / N 버튼 */
+  .yn-row { display: flex; gap: 16px; padding: 8px 0; }
+  .yn-row button {
+    min-width: 72px;
+    height: 40px;
+    background: #2a2d78;
+    color: #ffe853;
+    border: 1px solid #8f96f0;
+    font-size: 16px;
+    cursor: pointer;
+  }
+
   /* XDIR F1 Help Popup */
   #xdir-help {
     display: none;
@@ -2325,6 +2337,7 @@
     }
 
     if (dosFixAsk) {
+      removeYesNoButtons();
       if (upper === 'Y') {
         dosFixAsk = false;
         qyverdanFixed = true;
@@ -2334,6 +2347,7 @@
         createPrompt();
       } else {
         appendDosLine('자동으로 수정해드릴까요? (Y,N)');
+        addYesNoButtons(dosView, answerDosFix);
         createPrompt(true);
       }
       return;
@@ -2498,6 +2512,7 @@
         appendDosLine(''); 
         appendDosLine('자동으로 수정해드릴까요? (Y,N)');
         dosFixAsk = true;
+        addYesNoButtons(dosView, answerDosFix);
         createPrompt(true);
         return;
       }
@@ -2854,6 +2869,41 @@
     closeModal();                                  // Abort / Fail → XDIR 로 복귀
   }
 
+  // 터치 기기: 키보드 없이도 대답할 수 있도록 Y / N 버튼 표시
+  function addYesNoButtons(parent, answer) {
+    if (!isTouchDevice) return;
+    const row = document.createElement('div');
+    row.className = 'yn-row';
+    [['Y', true], ['N', false]].forEach(([label, yes]) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = label;
+      btn.addEventListener('click', e => { e.stopPropagation(); answer(yes); });
+      row.appendChild(btn);
+    });
+    parent.appendChild(row);
+    parent.scrollTop = parent.scrollHeight;
+  }
+  function removeYesNoButtons() {
+    document.querySelectorAll('.yn-row').forEach(el => el.remove());
+  }
+  function answerDosFix(yes) {
+    if (!dosFixAsk) return;
+    hiddenInput.value = '';
+    currentInput = '';
+    if (promptSpan) promptSpan.textContent = yes ? 'Y' : 'N';
+    handleDosCommand(yes ? 'Y' : 'N');
+  }
+  function answerXdirFix(yes) {
+    if (!isQyverdanFixPrompt || !qyverdanFixReady) return;
+    hiddenInput.value = '';
+    closeModal();                    // N : 수정 없이 XDIR 복귀
+    if (yes) {                       // Y : 자동 수정 후 바로 정상 실행
+      qyverdanFixed = true;
+      openqyverdan();
+    }
+  }
+
   // 실제 도스 화면처럼: 검은 화면에 명령 실행 -> 에러 출력 -> Press any key
    function showQyverdanOutOfMemory() {
     isModalOpen = true;
@@ -2882,6 +2932,7 @@
       const cur = document.createElement('span');
       cur.className = 'cursor-block';
       last.appendChild(cur);
+      addYesNoButtons(dosErrorEl, answerXdirFix);
     }, 700);
   }
 
@@ -3740,7 +3791,7 @@
     if (isBooting) return;
     if (isQyverdanOpen) {
       qyverdanHiddenInput.focus();
-    } else if (!isXdirOpen) {
+    } else if (!isXdirOpen || isQyverdanFixPrompt) {
       hiddenInput.focus();
     }
   });
@@ -3807,6 +3858,15 @@
   });
 
   hiddenInput.addEventListener('input', (e) => {
+    if (dosFixAsk || isQyverdanFixPrompt) {
+      // 한글 자판의 ㅛ / ㅜ 도 인정 (아래의 ASCII 필터보다 먼저 확인)
+      const typed = (e.data || e.target.value).slice(-1).toLowerCase();
+      const yes = typed === 'y' || typed === 'ㅛ';
+      if (yes || typed === 'n' || typed === 'ㅜ') {
+        (isQyverdanFixPrompt ? answerXdirFix : answerDosFix)(yes);
+        return;
+      }
+    }
     if (isBooting || isXdirOpen || isQyverdanOpen) return;
     sanitizeDosInput();
     currentInput = e.target.value;
@@ -4031,13 +4091,8 @@
           if (isQyverdanFixPrompt) {
             if (!qyverdanFixReady) return;
             const k = e.key.toLowerCase();
-            if (e.code === 'KeyY' || k === 'y' || k === 'ㅛ') {          // Y : 자동 수정 후 바로 정상 실행
-              closeModal();
-              qyverdanFixed = true;
-              openqyverdan();
-            } else if (e.code === 'KeyN' || k === 'n' || k === 'ㅜ') {   // N : 수정 없이 XDIR 복귀
-              closeModal();
-            }
+            if (e.code === 'KeyY' || k === 'y' || k === 'ㅛ') answerXdirFix(true);
+            else if (e.code === 'KeyN' || k === 'n' || k === 'ㅜ') answerXdirFix(false);
             return;
           }
           if (['Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'NumLock'].includes(e.key)) return;
