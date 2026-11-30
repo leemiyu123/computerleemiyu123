@@ -500,14 +500,21 @@
   .qyverdan-illustration {
     width: 100%;
     height: 275px;
+    flex: none;               /* 로그가 늘어나도 일러스트가 찌그러지거나 밀리지 않게 */
     position: relative;
     z-index: 4;
     margin-top: 4px;
+    isolation: isolate;       /* 스캔라인/로그와 별도 합성 레이어로 분리 → 깜빡임·겹침 방지 */
+    contain: paint;
+    transform: translateZ(0);
+    backface-visibility: hidden;
   }
+  .qyverdan-banner { flex: none; }
 
   /* Lower Blue Command & Terminal Output Area */
   .qyverdan-terminal-area {
-    flex: 1;
+    flex: 1 1 0;
+    min-height: 0;
     background: repeating-linear-gradient(
       to right,
       #083d96 0px,
@@ -3730,6 +3737,15 @@
     appendQyverdanLog(`DIALING ${dialNum}...`);
     isDialing = true;
 
+    // 모뎀 소리는 수백 개의 오디오 노드를 한꺼번에 만들어 메인 스레드를 잠시 막음.
+    // 화면(DIALING 로그)이 먼저 그려진 뒤에 생성해야 위쪽 일러스트가 깜빡이지 않음.
+    dialTimers.push(setTimeout(() => {
+      if (!isDialing) return;
+      runDialSequence(digits);
+    }, 60));
+  }
+
+  function runDialSequence(digits) {
     const plan = playModemSound(digits);
     // 오디오 미지원 환경 대비: 짧게 대기
     const T = plan || { total: 2, ringAt: 0.5, answerAt: 1, hsAt: 1.5, probeAt: 1.7, trainAt: 1.8, hsEnd: 2 };
