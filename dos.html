@@ -326,6 +326,22 @@
   .xdir-bottom-keys span { cursor: pointer; }
   .xdir-bottom-keys span:hover { background-color: #3a3f9c; }
 
+  /* 모바일: 이름 | 확장자 | 크기 3열을 고정 폭 격자로 정렬 (날짜는 하단 상태줄에 표시) */
+  @media (max-width: 760px) {
+    .xdir-panels { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+    .xdir-col { padding: 3px 1px; min-width: 0; font-size: min(16px, 4.3vw); }
+    .xdir-row {
+      display: grid;
+      grid-template-columns: 8ch 3ch minmax(0, 1fr);
+      column-gap: 0.5ch;
+      padding: 0 2px;
+      flex-shrink: 0;
+    }
+    .col-name, .col-ext { width: auto; overflow: hidden; }
+    .col-meta { min-width: 0; overflow: hidden; }
+    .col-date { display: none; }
+  }
+
   /* XDIR F1 Help Popup */
   #xdir-help {
     display: none;
@@ -2631,7 +2647,17 @@
 
       const metaSpan = document.createElement('span');
       metaSpan.className = 'col-meta' + (item.type === 'subdir' ? ' c-subdir-tag' : '');
-      metaSpan.textContent = item.meta;
+      // meta 를 크기(또는 [SubDir])와 날짜로 나눔 — 좁은 화면에서는 날짜만 숨김
+      const [, sizeText = item.meta, dateText = ''] = item.meta.match(/^(.*?)(\s+\d\d-\d\d-\d\d.*)$/) || [];
+      const sizeSpan = document.createElement('span');
+      sizeSpan.className = 'col-size';
+      sizeSpan.textContent = window.matchMedia('(max-width: 760px)').matches
+        ? sizeText.replace('[ ', '[').replace(' ]', ']')   // [ SubDir ] → [SubDir]
+        : sizeText;
+      const dateSpan = document.createElement('span');
+      dateSpan.className = 'col-date';
+      dateSpan.textContent = dateText;
+      metaSpan.append(sizeSpan, dateSpan);
 
       row.appendChild(nameSpan);
       row.appendChild(extSpan);
@@ -2661,6 +2687,9 @@
       curDateEl.textContent = cur.date || '97-10-30  11:30';
     }
   }
+
+  // 화면 폭이 모바일 ↔ PC 로 바뀌면 목록 표기를 다시 그림
+  window.matchMedia('(max-width: 760px)').addEventListener('change', () => renderXdirPanels());
 
   function activateSelectedItem() {
     const item = activeItems[selectedIndex];
