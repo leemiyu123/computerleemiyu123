@@ -4057,9 +4057,16 @@
   qyverdanHiddenInput.readOnly = !useNativeInput;
   // DOS 프롬프트 영문 입력 강제: PC는 OS IME를 끄고(readOnly), 터치 기기는 영문 키보드 유도
   // (password 타입은 일부 안드로이드 키보드에서 input 이벤트가 꼬이므로 text 유지)
+  const isIOS = /iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+                (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
   if (useNativeInput) {
-    hiddenInput.type = 'text';
-    hiddenInput.setAttribute('inputmode', 'url');       // 'latin'/'verbatim' 은 표준 값이 아님 -> 영문 키보드 유도에 url 사용
+    // iOS: password 타입이 영문 키보드(스페이스 포함)를 확실히 유도 (url 키보드는 스페이스바가 없음)
+    // Android: password 타입은 일부 키보드에서 input 이벤트가 꼬이므로 text + inputmode=email (영문, 스페이스 있음)
+    if (isIOS) hiddenInput.type = 'password';
+    else {
+      hiddenInput.type = 'text';
+      hiddenInput.setAttribute('inputmode', 'email');
+    }
     hiddenInput.setAttribute('enterkeyhint', 'go');
     hiddenInput.readOnly = false;
   } else hiddenInput.readOnly = true;
