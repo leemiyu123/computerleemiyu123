@@ -959,7 +959,7 @@
     <div class="crt-screen" id="screen-container">
       <!-- 1. DOS Boot & Command Line View -->
       <div id="dos-view"></div>
-      <input type="text" id="hidden-input" lang="en" inputmode="latin" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" />
+      <input type="text" id="hidden-input" lang="en" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" />
 
       <!-- 2. XDIR (Virtual TUI File Manager) View -->
       <div id="xdir-view">
@@ -2362,8 +2362,10 @@
   }
 
   function dosCriticalKey(e) {
-    if (!dosCritical || dosCritical.busy || !/^Key[ARF]$/.test(e.code || '')) return;   // 그 밖의 키는 무시
-    const k = e.code.charAt(3);
+    const code = (e.code && e.code !== 'Unidentified') ? e.code
+               : ((e.key && e.key.length === 1) ? 'Key' + e.key.toUpperCase() : '');   // 가상 키보드 대응
+    if (!dosCritical || dosCritical.busy || !/^Key[ARF]$/.test(code)) return;   // 그 밖의 키는 무시
+    const k = code.charAt(3);
     const q = dosView.lastElementChild;
     const cur = q && q.querySelector('.cursor-block');
     if (cur) cur.remove();
@@ -2927,6 +2929,19 @@
   // ---------------------------------------------------------
   // 터치 기기 전용 명령 버튼 (PC 는 그대로, Y/N 버튼과 같은 조건)
   // ---------------------------------------------------------
+  // 버튼을 누르는 동안 입력창 포커스를 빼앗지 않게 해(키보드가 접히며 버튼 위치가 밀리는 현상 방지),
+  // 실행 후에는 blur 로 안드로이드 IME 조합 버퍼를 비우고 키보드를 내림 (화면을 탭하면 다시 올라옴)
+  function wireTouchButton(btn, action) {
+    btn.addEventListener('mousedown', e => e.preventDefault());
+    btn.addEventListener('click', e => {
+      e.stopPropagation();
+      action();
+      [hiddenInput, qyverdanHiddenInput].forEach(inp => {
+        inp.value = '';
+        if (document.activeElement === inp) inp.blur();
+      });
+    });
+  }
   function removeQuickButtons(root) {
     if (root) root.querySelectorAll('.quick-row').forEach(el => el.remove());
   }
@@ -2939,7 +2954,7 @@
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.textContent = label;
-      btn.addEventListener('click', e => { e.stopPropagation(); onPick(value); });
+      wireTouchButton(btn, () => onPick(value));
       row.appendChild(btn);
     });
     parent.appendChild(row);
@@ -3011,7 +3026,7 @@
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.textContent = label;
-      btn.addEventListener('click', e => { e.stopPropagation(); answer(yes); });
+      wireTouchButton(btn, () => answer(yes));
       row.appendChild(btn);
     });
     parent.appendChild(row);
@@ -3976,6 +3991,10 @@
 
   function keyEventToAscii(e) {
     const c = e.code || '';
+    if (!c || c === 'Unidentified') {             // 가상 키보드: e.code 없음 -> e.key 사용
+      const k = e.key || '';
+      return (k.length === 1 && k >= ' ' && k <= '~') ? k : null;
+    }
     if (/^Key[A-Z]$/.test(c)) {
       const ch = c.charAt(3).toLowerCase();
       const upper = e.shiftKey !== e.getModifierState('CapsLock');
@@ -4026,11 +4045,24 @@
 
   // QYVERDAN 입력: 하단 <영문>/<한글> 표시와 실제 입력 문자를 일치시킴
   // PC에서는 OS IME를 끄고(readOnly) 물리 키를 직접 조합. 터치 기기는 기본 키보드 사용.
-  const isTouchDevice = window.matchMedia('(pointer: coarse)').matches;
-  qyverdanHiddenInput.readOnly = !isTouchDevice;
-  // DOS 프롬프트 영문 입력 강제: PC는 OS IME를 끄고, 터치 기기는 영문 키보드 유도
-  if (isTouchDevice) hiddenInput.type = 'password';
-  else hiddenInput.readOnly = true;
+  // - hasTouchPoints : 터치 가능 여부 (터치 노트북 포함) -> 화면 버튼 표시 용도
+  // - useNativeInput : 가상 키보드(OS 입력기)를 직접 쓰는 기기 (폰/태블릿) -> 물리 키 가로채기 대신 input 이벤트 사용
+  //   터치 노트북(마우스+터치)은 PC 방식(물리 키 직접 처리)을 유지해야 한/영 IME 영향이 없음
+  const hasTouchPoints = (navigator.maxTouchPoints > 0) || ('ontouchstart' in window);
+  const isMobileUA = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
+                     (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);   // iPadOS
+  const useNativeInput = window.matchMedia('(pointer: coarse)').matches || isMobileUA ||
+                         (hasTouchPoints && !window.matchMedia('(hover: hover) and (pointer: fine)').matches);
+  const isTouchDevice = useNativeInput || hasTouchPoints;
+  qyverdanHiddenInput.readOnly = !useNativeInput;
+  // DOS 프롬프트 영문 입력 강제: PC는 OS IME를 끄고(readOnly), 터치 기기는 영문 키보드 유도
+  // (password 타입은 일부 안드로이드 키보드에서 input 이벤트가 꼬이므로 text 유지)
+  if (useNativeInput) {
+    hiddenInput.type = 'text';
+    hiddenInput.setAttribute('inputmode', 'url');       // 'latin'/'verbatim' 은 표준 값이 아님 -> 영문 키보드 유도에 url 사용
+    hiddenInput.setAttribute('enterkeyhint', 'go');
+    hiddenInput.readOnly = false;
+  } else hiddenInput.readOnly = true;
   let qyverdanKeys = [];   // 입력한 낱자(영문 문자 또는 한글 자모)
 
   const DUBEOL = {
@@ -4328,28 +4360,31 @@
     }
 
     // 물리 키(e.code) 기준으로 영문을 직접 입력 -> 한/영 상태와 무관하게 항상 영문
-    if (!e.ctrlKey && !e.altKey && !e.metaKey) {
-      if (e.code === 'Backspace') {
-        e.preventDefault();
-        hiddenInput.value = hiddenInput.value.slice(0, -1);
-        syncDosInput();
-        return;
+    // (터치 기기의 가상 키보드는 keyCode 229 / 빈 e.code 를 보내므로 이 구간을 건너뛰고 input 이벤트로 처리)
+    if (!useNativeInput) {
+      if (!e.ctrlKey && !e.altKey && !e.metaKey) {
+        if (e.code === 'Backspace') {
+          e.preventDefault();
+          hiddenInput.value = hiddenInput.value.slice(0, -1);
+          syncDosInput();
+          return;
+        }
+        const ch = keyEventToAscii(e);
+        if (ch !== null) {
+          e.preventDefault();
+          hiddenInput.value += ch;
+          syncDosInput();
+          return;
+        }
       }
-      const ch = keyEventToAscii(e);
-      if (ch !== null) {
+      // 그 외 IME 처리 키(한자/한영 등)는 차단
+      if (e.key === 'Process' || e.isComposing || e.keyCode === 229) {
         e.preventDefault();
-        hiddenInput.value += ch;
-        syncDosInput();
+        sanitizeDosInput();
         return;
       }
     }
-    // 그 외 IME 처리 키(한자/한영 등)는 차단
-    if (e.key === 'Process' || e.isComposing || e.keyCode === 229) {
-      e.preventDefault();
-      sanitizeDosInput();
-      return;
-    }
-    if (e.key === 'Enter') {
+    if (e.key === 'Enter' || e.keyCode === 13) {
       e.preventDefault();
       const cmdToRun = hiddenInput.value;
       hiddenInput.value = '';
