@@ -350,6 +350,7 @@
   }
 
   /* 터치 기기용 Y / N 버튼 */
+  .xdir-row { touch-action: manipulation; }   /* 더블탭 줌 방지 (user-scalable=no 없이) */
   .yn-row { display: flex; gap: 16px; padding: 8px 0; }
   .yn-row button {
     min-width: 72px;
@@ -1995,6 +1996,7 @@
   let activeDirKey = 'XDIR';
   let activeItems = dirXdirItems;
   let selectedIndex = 0;
+  let xdirTappedIndex = -1;   // 터치: 탭으로 선택된(실행 대기) 항목
   const leftLimit = () => (activeDirKey === 'ROOT' ? 7 : 19);
 
   // =========================================================
@@ -2736,11 +2738,20 @@
       row.appendChild(metaSpan);
 
       row.addEventListener('click', () => {
+        // 터치 기기: 방금 탭해서 선택한 항목을 한 번 더 탭하면 실행 (더블탭 줌/재렌더로 dblclick 이 불안정)
+        if (useNativeInput && xdirTappedIndex === index) {
+          xdirTappedIndex = -1;
+          selectedIndex = index;
+          renderXdirPanels();
+          activateSelectedItem();
+          return;
+        }
+        xdirTappedIndex = useNativeInput ? index : -1;
         selectedIndex = index;
         renderXdirPanels();
       });
 
-      row.addEventListener('dblclick', () => {
+      if (!useNativeInput) row.addEventListener('dblclick', () => {
         selectedIndex = index;
         renderXdirPanels();
         activateSelectedItem();
@@ -4010,8 +4021,7 @@
     return null;
   }
 
-  hiddenInput.addEventListener('compositionstart', (e) => {
-    e.preventDefault();
+  hiddenInput.addEventListener('compositionstart', () => {   // (compositionstart 는 취소 불가 이벤트라 preventDefault 불필요)
     sanitizeDosInput();
   });
   hiddenInput.addEventListener('compositionupdate', sanitizeDosInput);
